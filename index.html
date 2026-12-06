@@ -82,55 +82,6 @@
       </div>
     </div>
 
-    <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden />
-    <input id="galleryInput" type="file" accept="image/*" hidden />
-
-    <div id="toast" class="toast" role="status" aria-live="polite"></div>
-
-    <div id="photoViewer" class="photo-viewer" hidden>
-      <img id="photoViewerImg" alt="Фото счётчика" />
-    </div>
-
-    <div id="cropModal" class="modal" hidden>
-      <div class="modal-backdrop" data-close="crop"></div>
-      <div class="modal-sheet crop-sheet" role="dialog" aria-modal="true" aria-labelledby="cropTitle">
-        <header class="sheet-header">
-          <h2 id="cropTitle">Кадр счётчика</h2>
-          <button class="icon-button" type="button" data-close="crop" aria-label="Закрыть">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-              <path d="m6 6 12 12M18 6 6 18" />
-            </svg>
-          </button>
-        </header>
-        <div class="crop-body">
-          <div id="cropViewport" class="crop-viewport">
-            <canvas id="cropCanvas"></canvas>
-            <div id="cropFrame" class="crop-frame">
-              <div id="cropGrid" class="crop-grid"></div>
-              <span class="crop-hint">Цифры — в рамке</span>
-            </div>
-          </div>
-          <div class="crop-controls">
-            <button id="cropRotateBtn" class="secondary-button" type="button">Повернуть</button>
-            <div class="crop-zoom">
-              <button id="cropZoomOutBtn" class="icon-button" type="button" aria-label="Уменьшить">−</button>
-              <button id="cropZoomInBtn" class="icon-button" type="button" aria-label="Увеличить">+</button>
-            </div>
-          </div>
-          <p id="cropHelp" class="hint">
-            Двигайте фото пальцем. Если оно лежит на боку — «Повернуть».
-          </p>
-        </div>
-        <footer class="sheet-footer crop-footer">
-          <button id="cropOcrBtn" class="primary-button" type="button">Распознать</button>
-          <div class="button-row">
-            <button id="cropManualBtn" class="secondary-button" type="button">Ввести вручную</button>
-            <button id="cropCancelBtn" class="secondary-button" type="button">Отмена</button>
-          </div>
-        </footer>
-      </div>
-    </div>
-
     <div id="reviewModal" class="modal" hidden>
       <div class="modal-backdrop" data-close="review"></div>
       <div class="modal-sheet review-sheet" role="dialog" aria-modal="true" aria-labelledby="reviewTitle">

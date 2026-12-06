@@ -1,10 +1,9 @@
-/* Service worker: офлайн-оболочка и кэш OCR-ассетов.
- * API Пермэнергосбыта не кэшируем — только сеть.
+/* Service worker: офлайн-оболочка приложения.
+ * API Пермэнергосбыта и почтовые ссылки не кэшируем — только сеть.
  */
 
-const VERSION = 'counter-v9';
+const VERSION = 'counter-v12';
 const APP_CACHE = `${VERSION}-app`;
-const RUNTIME_CACHE = `${VERSION}-runtime`;
 
 const APP_SHELL = [
   './',
@@ -13,7 +12,6 @@ const APP_SHELL = [
   './app.js',
   './manifest.json',
   './lib/state.js',
-  './lib/ocr.js',
   './lib/permenergosbyt.js',
   './lib/email.js',
   './icons/icon-192.png',
@@ -37,14 +35,10 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== APP_CACHE && key !== RUNTIME_CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== APP_CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
-
-function isOcrAsset(url) {
-  return url.hostname === 'cdn.jsdelivr.net' || url.hostname === 'tessdata.projectnaptha.com';
-}
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;
@@ -84,18 +78,5 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (isOcrAsset(url)) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        if (cached) return cached;
-        return fetch(request).then((response) => {
-          const copy = response.clone();
-          caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
-          return response;
-        });
-      })
-    );
-  }
-
-  // Остальные cross-origin запросы (включая lk.permenergosbyt.ru) — только сеть.
+  // Cross-origin запросы (включая lk.permenergosbyt.ru) — только сеть.
 });

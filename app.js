@@ -19,7 +19,6 @@ import {
   isSameMonth,
   STORAGE_KEY,
 } from './lib/state.js';
-import { recognizeImage, warmUpOcr, describeProgress } from './lib/ocr.js';
 import {
   lookupMeasureForm,
   submitAndVerify,
@@ -29,7 +28,6 @@ import {
 import {
   buildWaterEmail,
   openMailto,
-  shareWaterEmailWithPhotos,
   copyText,
   peClipboardText,
   isValidEmail,
@@ -38,8 +36,6 @@ import {
 const ICONS = {
   water: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3S6 9.2 6 14a6 6 0 0 0 12 0c0-4.8-6-11-6-11Z"/><path d="M9.5 14.5a2.6 2.6 0 0 0 2.5 2.5"/></svg>`,
   bolt: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4.5 14H10l-1 8 9.5-12H13l0-8Z"/></svg>`,
-  camera: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l1.4-2h7.2L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3.3"/></svg>`,
-  gallery: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m5 17 4.5-4.5 3 3 2.5-2.5 4 4"/></svg>`,
   refresh: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>`,
   external: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="m20 4-8 8"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>`,
   copy: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>`,
@@ -47,7 +43,7 @@ const ICONS = {
   alert: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.8 20h18.4L12 3Z"/><path d="M12 9v5"/><path d="M12 17.2v.1"/></svg>`,
 };
 
-const BUILD = '1.0.0+2026-12-06.6';
+const BUILD = '1.0.0+2026-12-06.8';
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const DEMO_KEY = 'counter.demo.state.v1';
 const STATE_KEY = DEMO ? DEMO_KEY : STORAGE_KEY;
@@ -90,16 +86,11 @@ if (DEMO) {
 const peLookupFn = DEMO ? demoLookupMeasureForm : lookupMeasureForm;
 const peSubmitFn = DEMO ? demoSubmitAndVerify : submitAndVerify;
 const peVerifyFn = DEMO ? demoVerifyReadings : verifyReadings;
-const photos = new Map();
-const photoJobs = new Map();
-let pendingPhoto = null;
 let reviewState = null;
 let toastTimer = null;
 let deferredInstallPrompt = null;
 let swRefreshing = false;
-let cropState = null;
-let cropBusy = false;
-let cropDrag = null;
+let drumDrag = null;
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (character) => {
@@ -129,24 +120,7 @@ function cacheElements() {
   el.electricHint = document.getElementById('electricHint');
   el.historyList = document.getElementById('historyList');
   el.reviewBtn = document.getElementById('reviewBtn');
-  el.cameraInput = document.getElementById('cameraInput');
-  el.galleryInput = document.getElementById('galleryInput');
   el.toast = document.getElementById('toast');
-  el.photoViewer = document.getElementById('photoViewer');
-  el.photoViewerImg = document.getElementById('photoViewerImg');
-  el.cropModal = document.getElementById('cropModal');
-  el.cropTitle = document.getElementById('cropTitle');
-  el.cropViewport = document.getElementById('cropViewport');
-  el.cropCanvas = document.getElementById('cropCanvas');
-  el.cropFrame = document.getElementById('cropFrame');
-  el.cropGrid = document.getElementById('cropGrid');
-  el.cropHelp = document.getElementById('cropHelp');
-  el.cropRotateBtn = document.getElementById('cropRotateBtn');
-  el.cropZoomOutBtn = document.getElementById('cropZoomOutBtn');
-  el.cropZoomInBtn = document.getElementById('cropZoomInBtn');
-  el.cropOcrBtn = document.getElementById('cropOcrBtn');
-  el.cropManualBtn = document.getElementById('cropManualBtn');
-  el.cropCancelBtn = document.getElementById('cropCancelBtn');
   el.reviewModal = document.getElementById('reviewModal');
   el.reviewContent = document.getElementById('reviewContent');
   el.settingsModal = document.getElementById('settingsModal');
@@ -192,7 +166,7 @@ function showToast(message, type = 'info', duration = 4000) {
 }
 
 function updateBodyLock() {
-  const locked = !el.reviewModal.hidden || !el.settingsModal.hidden || !el.photoViewer.hidden || !el.cropModal.hidden;
+  const locked = !el.reviewModal.hidden || !el.settingsModal.hidden;
   document.body.classList.toggle('modal-open', locked);
 }
 
@@ -213,35 +187,64 @@ function lastSentText(meter) {
   return `пред. ${value} · ${formatDate(lastDate)}`;
 }
 
+function meterUnit(meter) {
+  return meter.group === 'water' ? 'м³' : 'кВт·ч';
+}
+
+function isMeterUpdated(meter) {
+  if (!String(meter.draft || '').length) return false;
+  const result = validateReading(meter, meter.draft);
+  if (!result.ok) return false;
+  if (meter.lastValue != null && result.value === meter.lastValue) return false;
+  return true;
+}
+
+function prefillDrafts() {
+  const sentIds = new Set();
+  for (const submission of submissionsForMonth(state)) {
+    for (const meterId of Object.keys(submission.values || {})) sentIds.add(meterId);
+  }
+  let changed = false;
+  for (const meter of enabledMeters(state)) {
+    if (sentIds.has(meter.id) || meter.draft || meter.lastValue == null) continue;
+    meter.draft = formatReading(meter, meter.lastValue);
+    meter.draftAt = null;
+    changed = true;
+  }
+  if (changed) saveStateSafe();
+}
+
 function createMeterCard(meter) {
+  const isWater = meter.group === 'water';
+  const digits = Number(meter.digits) || 5;
+  const prev = meter.lastValue == null ? '' : formatReading(meter, meter.lastValue);
+  const current = meter.draft || '';
+  const placeholder = '0'.repeat(Math.min(Math.max(digits, 3), 8));
+  const canDrum = isWater && meter.lastValue != null;
   const card = document.createElement('article');
-  card.className = 'meter-card';
+  card.className = 'meter-row';
   card.dataset.meterId = meter.id;
-  const groupIcon = meter.group === 'water' ? 'water' : 'bolt';
-  const unit = meter.group === 'water' ? 'м³' : 'кВт·ч';
-  const placeholder = '0'.repeat(Math.min(Math.max(Number(meter.digits) || 5, 3), 8));
   card.innerHTML = `
-    <div class="meter-top">
-      <div class="meter-identity">
-        <div class="meter-icon ${meter.group === 'water' ? 'water' : 'bolt'}">${icon(groupIcon)}</div>
-        <div>
-          <div class="meter-label">${escapeHtml(meter.label)}</div>
-          <div class="meter-last" data-role="last">${escapeHtml(lastSentText(meter))}</div>
-        </div>
+    <div class="meter-row-info">
+      <div class="meter-row-label">
+        <span class="meter-row-icon ${isWater ? 'water' : 'bolt'}">${icon(isWater ? 'water' : 'bolt')}</span>
+        <span class="meter-row-name">${escapeHtml(meter.label)}</span>
       </div>
-      <div class="meter-status" data-role="status"></div>
+      <div class="meter-row-prev">пред.
+        <input class="prev-input" data-role="prev" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="${escapeHtml(prev)}" maxlength="${digits}" placeholder="—" aria-label="Предыдущее показание: ${escapeHtml(meter.label)}">
+      </div>
     </div>
-    <div class="reading-row">
-      <input class="reading-input" data-role="input" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="${placeholder}" value="${escapeHtml(meter.draft || '')}" aria-label="${escapeHtml(meter.label)}">
-      <span class="unit">${unit}</span>
-    </div>
-    <div class="meter-warning" data-role="warning"></div>
-    <div class="candidate-row" data-role="candidates"></div>
-    <div class="meter-footer">
-      <button class="photo-button" type="button" data-action="camera">${icon('camera')} Фото</button>
-      <button class="photo-button secondary" type="button" data-action="gallery">${icon('gallery')} Галерея</button>
-      <button class="photo-button secondary" type="button" data-action="crop" data-role="crop-btn" hidden>Кадр</button>
-      <button class="thumb" type="button" data-action="view-photo" data-role="thumb" hidden aria-label="Посмотреть фото"><img alt="" data-role="thumb-img"></button>
+    <div class="meter-row-control">
+      <div class="meter-row-input-row">
+        ${isWater
+          ? `<div class="drum${canDrum ? '' : ' drum-disabled'}" data-role="drum">
+               <span class="drum-arrows" aria-hidden="true">▲<br>▼</span>
+               <input class="drum-input" data-role="input" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="${escapeHtml(current)}" placeholder="${placeholder}"${canDrum ? ' readonly' : ''} aria-label="Текущее показание: ${escapeHtml(meter.label)}">
+             </div>`
+          : `<input class="elec-input" data-role="input" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="${escapeHtml(current)}" placeholder="${placeholder}" aria-label="Текущее показание: ${escapeHtml(meter.label)}">`}
+        <button class="clear-btn" type="button" data-action="clear" aria-label="Очистить текущее показание">×</button>
+      </div>
+      <div class="meter-row-meta" data-role="warning"></div>
     </div>
   `;
   return card;
@@ -250,7 +253,6 @@ function createMeterCard(meter) {
 function renderMeters() {
   el.waterMeters.innerHTML = '';
   el.electricMeters.innerHTML = '';
-
   for (const group of ['water', 'electricity']) {
     const container = group === 'water' ? el.waterMeters : el.electricMeters;
     const meters = enabledMeters(state, group);
@@ -258,15 +260,9 @@ function renderMeters() {
       container.innerHTML = '<div class="empty">Нет включённых счётчиков. Включите их в настройках.</div>';
       continue;
     }
-    for (const meter of meters) {
-      container.appendChild(createMeterCard(meter));
-    }
+    for (const meter of meters) container.appendChild(createMeterCard(meter));
   }
-
-  for (const meter of enabledMeters(state)) {
-    updateCardVisuals(meter.id);
-    restoreThumb(meter.id);
-  }
+  for (const meter of enabledMeters(state)) updateCardVisuals(meter.id);
   updateHints();
 }
 
@@ -278,24 +274,10 @@ function meterCard(id) {
 function updateHints() {
   for (const group of ['water', 'electricity']) {
     const meters = enabledMeters(state, group);
-    const filled = meters.filter((meter) => String(meter.draft || '').length > 0).length;
+    const updated = meters.filter(isMeterUpdated).length;
     const hint = group === 'water' ? el.waterHint : el.electricHint;
-    hint.textContent = meters.length ? `${filled}/${meters.length} заполнено` : 'нет включённых';
+    hint.textContent = meters.length ? `${updated}/${meters.length} обновлено` : 'нет включённых';
   }
-}
-
-function setCardStatus(id, text, tone = '') {
-  const card = meterCard(id);
-  if (!card) return;
-  const status = card.querySelector('[data-role="status"]');
-  status.textContent = text;
-  status.className = `meter-status${tone ? ` ${tone}` : ''}`;
-}
-
-function setCardOcr(id, active) {
-  const card = meterCard(id);
-  if (!card) return;
-  card.classList.toggle('is-ocr', active);
 }
 
 function updateCardVisuals(id) {
@@ -304,106 +286,59 @@ function updateCardVisuals(id) {
   if (!meter || !card) return;
 
   const input = card.querySelector('[data-role="input"]');
-  if (input && input.value !== (meter.draft || '')) input.value = meter.draft || '';
-
-  const last = card.querySelector('[data-role="last"]');
-  last.textContent = lastSentText(meter);
+  if (input && document.activeElement !== input && input.value !== (meter.draft || '')) {
+    input.value = meter.draft || '';
+  }
+  const prevInput = card.querySelector('[data-role="prev"]');
+  if (prevInput && document.activeElement !== prevInput) {
+    prevInput.value = meter.lastValue == null ? '' : formatReading(meter, meter.lastValue);
+  }
 
   const warning = card.querySelector('[data-role="warning"]');
   card.classList.remove('is-ok', 'is-warning', 'is-invalid');
-  warning.className = 'meter-warning';
+  warning.className = 'meter-row-meta';
 
   if (!String(meter.draft || '').length) {
-    setCardStatus(id, '');
-    warning.textContent = 'Введите показание или сделайте фото.';
+    warning.textContent = meter.lastValue == null
+      ? 'Введите предыдущее или новое'
+      : (meter.group === 'water' ? 'Свайп ↑↓ или нажмите' : 'Нажмите и введите');
     return;
   }
 
-  const draftDate = meter.draftAt ? new Date(meter.draftAt) : null;
-  const stale = draftDate && !Number.isNaN(draftDate.getTime()) && !isSameMonth(meter.draftAt);
-  const staleText = stale ? `Черновик от ${formatDate(draftDate)}. ` : '';
   const result = validateReading(meter, meter.draft);
   if (!result.ok) {
     card.classList.add('is-invalid');
-    setCardStatus(id, 'Проверьте', 'invalid');
-    warning.textContent = staleText + result.reason;
-    warning.classList.add('invalid');
+    warning.textContent = result.reason;
+    warning.classList.add('is-invalid');
+    return;
+  }
+  if (result.delta === 0) {
+    card.classList.add('is-warning');
+    warning.textContent = meter.group === 'water' ? 'Свайп ↑↓, чтобы изменить' : 'Введите последние цифры';
+    warning.classList.add('is-warning');
     return;
   }
   if (result.warning) {
     card.classList.add('is-warning');
-    setCardStatus(id, 'Проверьте', 'warning');
-    warning.textContent = staleText + result.warning;
-    warning.classList.add('warning');
+    warning.textContent = result.warning;
+    warning.classList.add('is-warning');
     return;
   }
-  if (stale) {
-    card.classList.add('is-warning');
-    setCardStatus(id, 'Проверьте', 'warning');
-    warning.textContent = `${staleText}${result.delta != null ? `Расход: ${result.delta}` : 'Заполнено'}`;
-    warning.classList.add('warning');
+  if (result.delta == null) {
+    card.classList.add('is-ok');
+    warning.textContent = 'введено';
+    warning.classList.add('is-ok');
     return;
   }
   card.classList.add('is-ok');
-  setCardStatus(id, 'OK', 'ok');
-  warning.textContent = result.delta != null ? `Расход: ${result.delta}` : 'Заполнено';
-  warning.classList.add('ok');
+  warning.textContent = `+${result.delta} ${meterUnit(meter)}`;
+  warning.classList.add('is-ok');
 }
 
 function updateCardValidation(id) {
   updateCardVisuals(id);
   updateHints();
   renderStatus();
-}
-
-function restoreThumb(id) {
-  const card = meterCard(id);
-  if (!card) return;
-  const thumb = card.querySelector('[data-role="thumb"]');
-  const image = card.querySelector('[data-role="thumb-img"]');
-  const cropBtn = card.querySelector('[data-role="crop-btn"]');
-  const photo = photos.get(id);
-  if (photo) {
-    image.src = photo.cropUrl || photo.url;
-    image.alt = `Фото: ${getMeter(state, id)?.label || ''}`;
-    thumb.hidden = false;
-    if (cropBtn) cropBtn.hidden = false;
-  } else {
-    image.removeAttribute('src');
-    thumb.hidden = true;
-    if (cropBtn) cropBtn.hidden = true;
-  }
-}
-
-function showCandidates(id, candidates) {
-  const card = meterCard(id);
-  if (!card) return;
-  const container = card.querySelector('[data-role="candidates"]');
-  container.innerHTML = '';
-  const meter = getMeter(state, id);
-  if (!meter) return;
-  const unique = [];
-  for (const candidate of candidates || []) {
-    if (!unique.some((item) => item.value === candidate.value)) unique.push(candidate);
-    if (unique.length >= 4) break;
-  }
-  const current = meter.draft;
-  if (!unique.length || (unique.length === 1 && unique[0].value === current)) return;
-
-  const label = document.createElement('span');
-  label.className = 'candidate-label';
-  label.textContent = 'OCR:';
-  container.appendChild(label);
-
-  unique.forEach((candidate, index) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = `candidate-chip${index === 0 ? ' is-best' : ''}`;
-    button.dataset.action = 'candidate';
-    button.dataset.value = candidate.value;
-    button.textContent = formatReading(meter, candidate.value);
-    container.appendChild(button);
-  });
 }
 
 function updateMeterDraft(id, raw, { syncInput = false } = {}) {
@@ -423,7 +358,7 @@ function updateMeterDraft(id, raw, { syncInput = false } = {}) {
 
 function handleDraftInput(event) {
   const input = event.target.closest('[data-role="input"]');
-  if (!input) return;
+  if (!input || input.readOnly) return;
   const card = input.closest('[data-meter-id]');
   if (!card) return;
   const digits = digitsOnly(input.value);
@@ -431,96 +366,217 @@ function handleDraftInput(event) {
   updateMeterDraft(card.dataset.meterId, digits);
 }
 
-function startCapture(meterId, source = 'camera') {
-  const meter = getMeter(state, meterId);
+function handlePrevInput(event) {
+  const prevInput = event.target.closest('[data-role="prev"]');
+  if (!prevInput) return;
+  const card = prevInput.closest('[data-meter-id]');
+  if (!card) return;
+  const meter = getMeter(state, card.dataset.meterId);
   if (!meter) return;
-  pendingPhoto = { meterId };
-  const input = source === 'camera' ? el.cameraInput : el.galleryInput;
-  input.value = '';
-  if (source === 'camera') warmUpOcr();
-  input.click();
-}
 
-async function handlePhoto(meterId, file) {
-  const meter = getMeter(state, meterId);
-  if (!meter) return;
-  const existing = photos.get(meterId);
-  if (existing?.url) URL.revokeObjectURL(existing.url);
-  if (existing?.cropUrl) URL.revokeObjectURL(existing.cropUrl);
-  const url = URL.createObjectURL(file);
-  photos.set(meterId, { file, url, cropUrl: null });
-  restoreThumb(meterId);
-  await openCropEditor(meterId, file);
-}
+  const digits = digitsOnly(prevInput.value);
+  const previousBefore = meter.lastValue;
+  const draftBefore = meter.draft;
+  const oldFormatted = previousBefore == null ? '' : formatReading(meter, previousBefore);
+  meter.lastValue = digits ? Number(digits) : null;
 
-/**
- * Запускает распознавание уже подготовленного изображения (кроп или всё фото).
- * Возвращает результат OCR; бросает ошибку, если Tesseract не смог.
- */
-async function runOcrForMeter(meterId, imageSource, { onProgress } = {}) {
-  const meter = getMeter(state, meterId);
-  if (!meter) return null;
-  const job = {
-    version: (photoJobs.get(meterId)?.version || 0) + 1,
-    startingDraft: meter.draft,
-  };
-  photoJobs.set(meterId, job);
-  const isCurrent = () => photoJobs.get(meterId) === job;
-
-  setCardOcr(meterId, true);
-  setCardStatus(meterId, 'Распознаю', 'progress');
-  const warning = meterCard(meterId)?.querySelector('[data-role="warning"]');
-  if (warning) warning.textContent = 'Распознаю цифры…';
-
-  try {
-    const result = await recognizeImage(imageSource, meter, (message) => {
-      if (!isCurrent()) return;
-      const text = describeProgress(message);
-      if (text) {
-        setCardStatus(meterId, text, 'progress');
-        const node = meterCard(meterId)?.querySelector('[data-role="warning"]');
-        if (node) node.textContent = text;
-        onProgress?.(message);
-      }
-    });
-
-    if (!isCurrent()) return null;
-    setCardOcr(meterId, false);
-    if (result.best) {
-      const editedWhileReading = job.startingDraft && meter.draft && meter.draft !== job.startingDraft;
-      if (editedWhileReading) {
-        showCandidates(meterId, result.candidates);
-        updateCardValidation(meterId);
-        showToast(`OCR предложил ${formatReading(meter, result.best.value)} — можно выбрать вариант или оставить своё`);
-        return result;
-      }
-      updateMeterDraft(meterId, result.best.value, { syncInput: true });
-      showCandidates(meterId, result.candidates);
-      const percent = Math.round(result.confidence || 0);
-      showToast(`Распознано: ${formatReading(meter, result.best.value)}${percent ? ` · уверенность ${percent}%` : ''}`);
-    } else {
-      setCardStatus(meterId, 'Вручную', 'warning');
-      const node = meterCard(meterId)?.querySelector('[data-role="warning"]');
-      if (node) node.textContent = 'Не удалось распознать цифры. Введите показание вручную.';
-      showToast('OCR не нашёл цифры — введите вручную', 'error');
-    }
-    return result;
-  } catch (error) {
-    if (!isCurrent()) return null;
-    console.warn('OCR error', error);
-    setCardOcr(meterId, false);
-    setCardStatus(meterId, 'Ошибка OCR', 'invalid');
-    const node = meterCard(meterId)?.querySelector('[data-role="warning"]');
-    if (node) node.textContent = error.message || 'Ошибка распознавания. Введите вручную.';
-    showToast(error.message || 'Ошибка OCR', 'error', 6000);
-    throw error;
+  if (meter.lastValue == null) {
+    if (draftBefore === oldFormatted) meter.draft = '';
+  } else if (!draftBefore || draftBefore === oldFormatted) {
+    meter.draft = formatReading(meter, meter.lastValue);
   }
+
+  saveStateSafe();
+  const input = card.querySelector('[data-role="input"]');
+  if (input) {
+    if (meter.group === 'water') input.readOnly = meter.lastValue != null;
+    if (meter.draft && document.activeElement !== input) input.value = meter.draft;
+  }
+  const drum = card.querySelector('[data-role="drum"]');
+  if (drum) drum.classList.toggle('drum-disabled', meter.group === 'water' && meter.lastValue == null);
+  updateCardVisuals(meter.id);
+  updateHints();
+  renderStatus();
+}
+
+function handleMeterChange(event) {
+  const prevInput = event.target.closest('[data-role="prev"]');
+  if (prevInput) {
+    const card = prevInput.closest('[data-meter-id]');
+    const meter = getMeter(state, card?.dataset.meterId);
+    if (meter) {
+      prevInput.value = meter.lastValue == null ? '' : formatReading(meter, meter.lastValue);
+      updateCardVisuals(meter.id);
+    }
+    return;
+  }
+
+  const input = event.target.closest('[data-role="input"]');
+  if (!input) return;
+  const card = input.closest('[data-meter-id]');
+  const meter = getMeter(state, card?.dataset.meterId);
+  if (!meter) return;
+  const digits = digitsOnly(input.value);
+  delete input.dataset.smartSelect;
+  if (digits) {
+    input.value = formatReading(meter, digits);
+    if (meter.group === 'water') input.readOnly = meter.lastValue != null;
+  } else if (meter.group === 'water') {
+    input.readOnly = false;
+  }
+  updateCardVisuals(meter.id);
+}
+
+function handleReadingFocus(event) {
+  const input = event.target.closest('[data-role="input"]');
+  if (!input) return;
+  const card = input.closest('[data-meter-id]');
+  const meter = getMeter(state, card?.dataset.meterId);
+  if (!meter || meter.group !== 'electricity' || input.readOnly) return;
+
+  if (input.dataset.noPrefill === '1') {
+    delete input.dataset.noPrefill;
+    return;
+  }
+  if (!input.value && meter.lastValue != null) {
+    input.value = formatReading(meter, meter.lastValue);
+    updateMeterDraft(meter.id, input.value);
+  }
+  const digits = digitsOnly(input.value);
+  if (!digits) return;
+  input.dataset.smartSelect = '1';
+  const keep = Math.max(1, Math.min(4, digits.length - 1));
+  const start = digits.length - keep;
+  requestAnimationFrame(() => {
+    try {
+      input.setSelectionRange(start, digits.length);
+    } catch {
+      /* ignore */
+    }
+  });
+}
+
+function handleReadingClick(event) {
+  const input = event.target.closest('[data-role="input"]');
+  if (!input) return;
+  const card = input.closest('[data-meter-id]');
+  const meter = getMeter(state, card?.dataset.meterId);
+  if (!meter || meter.group !== 'electricity' || input.readOnly) return;
+  if (input.dataset.smartSelect !== '1') return;
+  const digits = digitsOnly(input.value);
+  if (!digits) return;
+  const keep = Math.max(1, Math.min(4, digits.length - 1));
+  const start = digits.length - keep;
+  try {
+    input.setSelectionRange(start, digits.length);
+  } catch {
+    /* ignore */
+  }
+  delete input.dataset.smartSelect;
+}
+
+function handleDrumDown(event) {
+  const input = event.target.closest('.drum-input');
+  if (!input || input.readOnly !== true) return;
+  const card = input.closest('[data-meter-id]');
+  const meter = getMeter(state, card?.dataset.meterId);
+  if (!meter || meter.group !== 'water' || meter.lastValue == null) return;
+  event.preventDefault();
+  try {
+    input.setPointerCapture(event.pointerId);
+  } catch {
+    /* ignore */
+  }
+  drumDrag = {
+    pointerId: event.pointerId,
+    input,
+    meterId: meter.id,
+    startY: event.clientY,
+    startValue: Number(meter.draft || meter.lastValue || 0),
+    moved: false,
+  };
+}
+
+function handleDrumMove(event) {
+  if (!drumDrag || event.pointerId !== drumDrag.pointerId) return;
+  const meter = getMeter(state, drumDrag.meterId);
+  if (!meter) return;
+  const dy = drumDrag.startY - event.clientY;
+  if (Math.abs(dy) > 4) drumDrag.moved = true;
+  const digits = Number(meter.digits) || 5;
+  const min = meter.lastValue == null ? 0 : Number(meter.lastValue);
+  const max = 10 ** digits - 1;
+  const value = Math.min(max, Math.max(min, drumDrag.startValue + Math.round(dy / 10)));
+  const formatted = String(value).padStart(digits, '0');
+  if (drumDrag.input.value === formatted) return;
+  drumDrag.input.value = formatted;
+  meter.draft = formatted;
+  meter.draftAt = new Date().toISOString();
+  updateCardVisuals(meter.id);
+  updateHints();
+  renderStatus();
+}
+
+function handleDrumUp(event) {
+  if (!drumDrag || event.pointerId !== drumDrag.pointerId) return;
+  const { input, meterId, moved } = drumDrag;
+  try {
+    input.releasePointerCapture(event.pointerId);
+  } catch {
+    /* ignore */
+  }
+  drumDrag = null;
+  if (!moved) {
+    input.readOnly = false;
+    input.focus();
+    input.select();
+    return;
+  }
+  const meter = getMeter(state, meterId);
+  if (meter) {
+    input.value = meter.draft ? formatReading(meter, meter.draft) : '';
+    saveStateSafe();
+    updateCardVisuals(meter.id);
+    updateHints();
+    renderStatus();
+  }
+}
+
+function handleDrumCancel(event) {
+  if (!drumDrag || event.pointerId !== drumDrag.pointerId) return;
+  try {
+    drumDrag.input.releasePointerCapture(event.pointerId);
+  } catch {
+    /* ignore */
+  }
+  drumDrag = null;
+}
+
+function handleClearDraft(event) {
+  const button = event.target.closest('[data-action="clear"]');
+  if (!button) return;
+  const card = button.closest('[data-meter-id]');
+  const meter = getMeter(state, card?.dataset.meterId);
+  if (!meter) return;
+  meter.draft = '';
+  meter.draftAt = null;
+  const input = card.querySelector('[data-role="input"]');
+  if (input) {
+    input.value = '';
+    input.readOnly = false;
+    if (meter.group === 'electricity') input.dataset.noPrefill = '1';
+    input.focus();
+  }
+  saveStateSafe();
+  updateCardVisuals(meter.id);
+  updateHints();
+  renderStatus();
 }
 
 function renderStatus() {
   const now = new Date();
   const meters = enabledMeters(state);
-  const filled = meters.filter((meter) => validateReading(meter, meter.draft).ok).length;
+  const filled = meters.filter(isMeterUpdated).length;
   const waterMeters = enabledMeters(state, 'water');
   const electricMeters = enabledMeters(state, 'electricity');
   const monthSubs = submissionsForMonth(state);
@@ -531,7 +587,7 @@ function renderStatus() {
     && (!waterMeters.length || waterSent)
     && (!electricMeters.length || peSent);
 
-  let title = `Заполнено ${filled} из ${meters.length}`;
+  let title = `Обновлено ${filled} из ${meters.length}`;
   let text = '';
   if (!meters.length) {
     title = 'Все счётчики выключены';
@@ -648,7 +704,6 @@ function closeSettings() {
 
 function openReview() {
   if (!el.reviewModal.hidden) return;
-  if (cropState) closeCropEditor();
   const derived = deriveReview();
   if (!derived.waterValuesReady && !derived.electricReady) {
     showToast('Сначала заполните хотя бы воду или электроэнергию', 'error');
@@ -729,9 +784,6 @@ function waterSectionHtml(derived) {
       ? '<div class="notice info">Тестовый режим: письмо никуда не уйдёт. Проверьте текст и нажмите «Показать письмо (тест)».</div>'
       : '<div class="notice info">В Mail останется нажать «Отправить» — это единственный ручной шаг.</div>';
     html += `<div class="review-actions"><button class="primary-button" type="button" data-action="send-water">${DEMO ? 'Показать письмо (тест)' : 'Открыть письмо в Mail'}</button>`;
-    if (!DEMO && derived.waterMeters.some((meter) => photos.has(meter.id))) {
-      html += '<button class="secondary-button" type="button" data-action="share-water">Поделиться с фото</button>';
-    }
     html += '</div>';
   }
 
@@ -918,37 +970,6 @@ async function sendWaterEmail() {
     showToast('Черновик открыт в Mail. Нажмите «Отправить» и вернитесь сюда.');
   } catch (error) {
     showToast(error.message || 'Не удалось открыть Mail', 'error');
-  }
-}
-
-async function shareWater() {
-  if (DEMO) {
-    showToast('В тестовом режиме отправка недоступна');
-    return;
-  }
-  const derived = deriveReview();
-  if (!derived.waterEmail.ok) {
-    showToast(derived.waterEmail.error || 'Письмо не готово', 'error');
-    return;
-  }
-  const files = derived.waterMeters
-    .map((meter) => photos.get(meter.id)?.file)
-    .filter(Boolean);
-  if (!files.length) {
-    showToast('Нет фотографий для отправки', 'error');
-    return;
-  }
-  const rs = reviewState;
-  try {
-    await shareWaterEmailWithPhotos(derived.waterEmail, files);
-    if (reviewState === rs) {
-      rs.waterEmailOpened = true;
-      renderReview();
-      showToast('Если отправили через Mail — подтвердите отправку.');
-    }
-  } catch (error) {
-    if (error?.name === 'AbortError') return;
-    showToast(error.message || 'Не удалось поделиться', 'error');
   }
 }
 
@@ -1224,7 +1245,6 @@ async function copyPeValues() {
 
 function openSettings() {
   if (!el.settingsModal.hidden) return;
-  if (cropState) closeCropEditor();
   closeReview();
   el.setApartment.value = state.settings.apartment || '';
   el.setName.value = state.settings.name || '';
@@ -1253,9 +1273,47 @@ function renderMeterSettings() {
           <label class="field wide"><span>Предыдущее показание</span><input type="text" inputmode="numeric" data-field="lastValue" value="${meter.lastValue == null ? '' : escapeHtml(meter.lastValue)}"></label>
         </div>
         <label class="toggle-field"><input type="checkbox" data-field="enabled" ${meter.enabled ? 'checked' : ''}> Показывать на главном экране</label>
+        <div class="meter-order">
+          <button type="button" class="secondary-button meter-move-btn" data-action="move-up">↑ Выше</button>
+          <button type="button" class="secondary-button meter-move-btn" data-action="move-down">↓ Ниже</button>
+        </div>
       </details>
     `;
   }).join('');
+  updateMeterOrderButtons();
+}
+
+function updateMeterOrderButtons() {
+  const details = [...el.meterSettings.querySelectorAll('details[data-meter-id]')];
+  for (const detail of details) {
+    const meter = getMeter(state, detail.dataset.meterId);
+    if (!meter) continue;
+    const siblings = details.filter((item) => getMeter(state, item.dataset.meterId)?.group === meter.group);
+    const index = siblings.indexOf(detail);
+    const up = detail.querySelector('[data-action="move-up"]');
+    const down = detail.querySelector('[data-action="move-down"]');
+    if (up) up.disabled = index <= 0;
+    if (down) down.disabled = index >= siblings.length - 1;
+  }
+}
+
+function handleMeterOrderClick(event) {
+  const button = event.target.closest('[data-action="move-up"], [data-action="move-down"]');
+  if (!button) return;
+  event.preventDefault();
+  const details = button.closest('details[data-meter-id]');
+  if (!details) return;
+  const meter = getMeter(state, details.dataset.meterId);
+  if (!meter) return;
+  const all = [...el.meterSettings.querySelectorAll('details[data-meter-id]')];
+  const siblings = all.filter((item) => getMeter(state, item.dataset.meterId)?.group === meter.group);
+  const index = siblings.indexOf(details);
+  if (button.dataset.action === 'move-up' && index > 0) {
+    siblings[index - 1].before(details);
+  } else if (button.dataset.action === 'move-down' && index < siblings.length - 1) {
+    siblings[index + 1].after(details);
+  }
+  updateMeterOrderButtons();
 }
 
 function readSettingsForm() {
@@ -1299,7 +1357,11 @@ function readSettingsForm() {
     }
   }
 
-  return { settings, meters };
+  const ordered = [...el.meterSettings.querySelectorAll('details[data-meter-id]')]
+    .map((details) => meters.find((meter) => meter.id === details.dataset.meterId))
+    .filter(Boolean);
+  const missing = meters.filter((meter) => !ordered.includes(meter));
+  return { settings, meters: [...ordered, ...missing] };
 }
 
 function handleSettingsSubmit(event) {
@@ -1498,341 +1560,8 @@ function resetAll() {
   window.location.reload();
 }
 
-function openPhoto(meterId) {
-  const photo = photos.get(meterId);
-  if (!photo) return;
-  el.photoViewerImg.src = photo.cropUrl || photo.url;
-  el.photoViewer.hidden = false;
-  updateBodyLock();
-}
-
-function setCropPreview(meterId, canvas) {
-  const photo = photos.get(meterId);
-  if (!photo || !canvas) return;
-  canvas.toBlob((blob) => {
-    if (!blob) return;
-    if (photo.cropUrl) URL.revokeObjectURL(photo.cropUrl);
-    photo.cropUrl = URL.createObjectURL(blob);
-    restoreThumb(meterId);
-  }, 'image/jpeg', 0.9);
-}
-
-function closePhoto() {
-  el.photoViewer.hidden = true;
-  el.photoViewerImg.removeAttribute('src');
-  updateBodyLock();
-}
-
-/* ---------- Кадр и поворот ---------- */
-
-async function fileToCropCanvas(file, maxSide = 2600) {
-  let bitmap;
-  try {
-    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  } catch {
-    bitmap = await new Promise((resolve, reject) => {
-      const url = URL.createObjectURL(file);
-      const image = new Image();
-      image.onload = () => {
-        URL.revokeObjectURL(url);
-        resolve(image);
-      };
-      image.onerror = () => {
-        URL.revokeObjectURL(url);
-        reject(new Error('Не удалось открыть фото. Формат не поддерживается?'));
-      };
-      image.src = url;
-    });
-  }
-  const width = bitmap.width || bitmap.naturalWidth;
-  const height = bitmap.height || bitmap.naturalHeight;
-  const scale = Math.min(1, maxSide / Math.max(width, height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
-  const context = canvas.getContext('2d');
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  if (typeof bitmap.close === 'function') bitmap.close();
-  return canvas;
-}
-
-function rotateCanvas(source, degrees) {
-  const normalized = ((Number(degrees) % 360) + 360) % 360;
-  if (normalized === 0) return source;
-  const swapped = normalized === 90 || normalized === 270;
-  const canvas = document.createElement('canvas');
-  canvas.width = swapped ? source.height : source.width;
-  canvas.height = swapped ? source.width : source.height;
-  const context = canvas.getContext('2d');
-  context.translate(canvas.width / 2, canvas.height / 2);
-  context.rotate((normalized * Math.PI) / 180);
-  context.drawImage(source, -source.width / 2, -source.height / 2);
-  return canvas;
-}
-
-function cropCellsFor(meter) {
-  const desired = Number(meter.digits) || 5;
-  if (meter.group === 'water') return Math.min(10, Math.max(2, desired + 3));
-  return Math.min(9, Math.max(2, desired + 1));
-}
-
-async function openCropEditor(meterId, file) {
-  const meter = getMeter(state, meterId);
-  if (!meter || !file) return;
-  if (!el.reviewModal.hidden) closeReview();
-  if (!el.settingsModal.hidden) closeSettings();
-  if (cropState) closeCropEditor();
-  let source;
-  try {
-    source = await fileToCropCanvas(file);
-  } catch (error) {
-    showToast(error.message || 'Не удалось открыть фото', 'error', 6000);
-    return;
-  }
-  const rotation = ((Number(state.settings.photoRotation) || 0) % 360 + 360) % 360;
-  const cells = cropCellsFor(meter);
-  cropState = {
-    meterId,
-    file,
-    sourceCanvas: source,
-    rotatedCanvas: rotateCanvas(source, rotation),
-    rotation,
-    scale: 1,
-    fitScale: 1,
-    tx: 0,
-    ty: 0,
-    viewW: 0,
-    viewH: 0,
-    dpr: 1,
-    frame: { x: 0, y: 0, w: 1, h: 1 },
-    cells,
-  };
-  cropBusy = false;
-  el.cropTitle.textContent = `Кадр · ${meter.label}`;
-  el.cropHelp.textContent = meter.group === 'water'
-    ? `Рамка: ${cells} цифр (${meter.digits} чёрных + ${cells - meter.digits} красных). Совместите окно; если OCR ошибётся — введите вручную, кроп останется миниатюрой.`
-    : `Рамка: ${cells} цифр (${meter.digits} целых + ${cells - meter.digits} дробных). 7-сегментный дисплей читается хуже — проверьте цифры.`;
-  el.cropGrid.innerHTML = Array.from({ length: cells }, () => '<span></span>').join('');
-  el.cropGrid.style.gridTemplateColumns = `repeat(${cells}, 1fr)`;
-  el.cropOcrBtn.disabled = false;
-  el.cropOcrBtn.textContent = 'Распознать';
-  openModal(el.cropModal);
-  requestAnimationFrame(() => setupCropViewport(true));
-}
-
-function closeCropEditor() {
-  el.cropModal.hidden = true;
-  cropState = null;
-  cropBusy = false;
-  cropDrag = null;
-  updateBodyLock();
-}
-
-function setupCropViewport(reset = false, attempt = 0) {
-  if (!cropState) return;
-  const rect = el.cropViewport.getBoundingClientRect();
-  if (rect.width < 20 || rect.height < 20) {
-    if (attempt < 6) requestAnimationFrame(() => setupCropViewport(reset, attempt + 1));
-    return;
-  }
-  const dpr = Math.min(2.5, window.devicePixelRatio || 1);
-  cropState.viewW = rect.width;
-  cropState.viewH = rect.height;
-  cropState.dpr = dpr;
-  el.cropCanvas.width = Math.max(1, Math.round(rect.width * dpr));
-  el.cropCanvas.height = Math.max(1, Math.round(rect.height * dpr));
-
-  const meterGroup = getMeter(state, cropState.meterId)?.group;
-  const frameAspect = meterGroup === 'water' ? 4.6 : 3.7;
-  let frameWidth = Math.min(rect.width * 0.84, 640);
-  let frameHeight = frameWidth / frameAspect;
-  if (frameHeight > rect.height * 0.55) {
-    frameHeight = rect.height * 0.55;
-    frameWidth = frameHeight * frameAspect;
-  }
-  const frame = {
-    x: (rect.width - frameWidth) / 2,
-    y: (rect.height - frameHeight) / 2,
-    w: frameWidth,
-    h: frameHeight,
-  };
-  cropState.frame = frame;
-  el.cropFrame.style.left = `${frame.x}px`;
-  el.cropFrame.style.top = `${frame.y}px`;
-  el.cropFrame.style.width = `${frame.w}px`;
-  el.cropFrame.style.height = `${frame.h}px`;
-
-  if (reset) {
-    fitCrop();
-  } else {
-    clampCropPan();
-    renderCrop();
-  }
-}
-
-function fitCrop() {
-  if (!cropState) return;
-  const rotated = cropState.rotatedCanvas;
-  const fit = Math.min(cropState.viewW / rotated.width, cropState.viewH / rotated.height) * 0.96;
-  cropState.fitScale = fit;
-  cropState.scale = fit;
-  cropState.tx = (cropState.viewW - rotated.width * fit) / 2;
-  cropState.ty = (cropState.viewH - rotated.height * fit) / 2;
-  clampCropPan();
-  renderCrop();
-}
-
-function clampCropPan() {
-  if (!cropState) return;
-  const { rotatedCanvas, scale, frame } = cropState;
-  const width = rotatedCanvas.width * scale;
-  const height = rotatedCanvas.height * scale;
-  if (width <= frame.w) {
-    cropState.tx = frame.x + (frame.w - width) / 2;
-  } else {
-    cropState.tx = Math.min(frame.x, Math.max(frame.x + frame.w - width, cropState.tx));
-  }
-  if (height <= frame.h) {
-    cropState.ty = frame.y + (frame.h - height) / 2;
-  } else {
-    cropState.ty = Math.min(frame.y, Math.max(frame.y + frame.h - height, cropState.ty));
-  }
-}
-
-function renderCrop() {
-  if (!cropState) return;
-  const { dpr, viewW, viewH, rotatedCanvas, scale, tx, ty } = cropState;
-  const context = el.cropCanvas.getContext('2d');
-  context.setTransform(dpr, 0, 0, dpr, 0, 0);
-  context.clearRect(0, 0, viewW, viewH);
-  context.imageSmoothingEnabled = true;
-  context.imageSmoothingQuality = 'high';
-  context.drawImage(rotatedCanvas, tx, ty, rotatedCanvas.width * scale, rotatedCanvas.height * scale);
-}
-
-function setCropRotation(degrees) {
-  if (!cropState) return;
-  const normalized = ((Number(degrees) % 360) + 360) % 360;
-  cropState.rotation = normalized;
-  cropState.rotatedCanvas = rotateCanvas(cropState.sourceCanvas, normalized);
-  state.settings.photoRotation = normalized;
-  saveStateSafe();
-  setupCropViewport(true);
-}
-
-function zoomCrop(factor) {
-  if (!cropState) return;
-  const frame = cropState.frame;
-  const cx = frame.x + frame.w / 2;
-  const cy = frame.y + frame.h / 2;
-  const minScale = cropState.fitScale || 0.01;
-  const nextScale = Math.min(minScale * 12, Math.max(minScale, cropState.scale * factor));
-  const ratio = nextScale / cropState.scale;
-  cropState.tx = cx - (cx - cropState.tx) * ratio;
-  cropState.ty = cy - (cy - cropState.ty) * ratio;
-  cropState.scale = nextScale;
-  clampCropPan();
-  renderCrop();
-}
-
-function cropFromView() {
-  if (!cropState) return null;
-  const { rotatedCanvas, scale, frame, tx, ty } = cropState;
-  let rx = (frame.x - tx) / scale;
-  let ry = (frame.y - ty) / scale;
-  let rw = frame.w / scale;
-  let rh = frame.h / scale;
-  rx = Math.max(0, Math.min(rotatedCanvas.width - 1, rx));
-  ry = Math.max(0, Math.min(rotatedCanvas.height - 1, ry));
-  rw = Math.min(rw, rotatedCanvas.width - rx);
-  rh = Math.min(rh, rotatedCanvas.height - ry);
-  if (rw < 10 || rh < 10) return null;
-  const outW = Math.max(800, Math.min(1800, Math.round(rw * 1.6)));
-  const outH = Math.max(200, Math.round(outW * (rh / rw)));
-  const canvas = document.createElement('canvas');
-  canvas.width = outW;
-  canvas.height = outH;
-  const context = canvas.getContext('2d');
-  context.imageSmoothingEnabled = true;
-  context.imageSmoothingQuality = 'high';
-  context.drawImage(rotatedCanvas, rx, ry, rw, rh, 0, 0, outW, outH);
-  return canvas;
-}
-
-async function runCropOcr() {
-  if (!cropState || cropBusy) return;
-  const meter = getMeter(state, cropState.meterId);
-  const crop = cropFromView();
-  if (!meter || !crop) {
-    showToast('Не удалось подготовить кадр', 'error');
-    return;
-  }
-  setCropPreview(cropState.meterId, crop);
-  cropBusy = true;
-  el.cropOcrBtn.disabled = true;
-  el.cropOcrBtn.textContent = 'Распознаю…';
-  el.cropHelp.textContent = 'Готовлю изображение…';
-  try {
-    const blob = await new Promise((resolve) => crop.toBlob(resolve, 'image/png'));
-    if (!blob) throw new Error('Не удалось подготовить изображение');
-    const file = new File([blob], 'crop.png', { type: 'image/png' });
-    const result = await runOcrForMeter(cropState.meterId, file, {
-      onProgress: (message) => {
-        if (cropState) el.cropHelp.textContent = describeProgress(message);
-      },
-    });
-    if (result?.best) {
-      closeCropEditor();
-      return;
-    }
-    if (cropState) {
-      el.cropHelp.textContent = 'Не удалось распознать. Измените кадр, поверните фото или введите вручную.';
-    }
-  } catch (error) {
-    if (cropState) {
-      el.cropHelp.textContent = error.message || 'Ошибка распознавания. Введите вручную.';
-    }
-  } finally {
-    cropBusy = false;
-    if (cropState) {
-      el.cropOcrBtn.disabled = false;
-      el.cropOcrBtn.textContent = 'Распознать';
-    }
-  }
-}
-
-function cropManualInput() {
-  const meterId = cropState?.meterId;
-  const crop = cropFromView();
-  if (meterId && crop) setCropPreview(meterId, crop);
-  closeCropEditor();
-  if (!meterId) return;
-  const input = meterCard(meterId)?.querySelector('[data-role="input"]');
-  if (input) {
-    input.focus();
-    input.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }
-}
-
 function handleMeterClick(event) {
-  const actionButton = event.target.closest('[data-action]');
-  if (!actionButton) return;
-  const card = actionButton.closest('[data-meter-id]');
-  if (!card) return;
-  const meterId = card.dataset.meterId;
-  const action = actionButton.dataset.action;
-  if (action === 'camera') startCapture(meterId, 'camera');
-  if (action === 'gallery') startCapture(meterId, 'gallery');
-  if (action === 'view-photo') openPhoto(meterId);
-  if (action === 'crop') {
-    const photo = photos.get(meterId);
-    if (photo) openCropEditor(meterId, photo.file);
-    else startCapture(meterId, 'camera');
-  }
-  if (action === 'candidate') {
-    updateMeterDraft(meterId, actionButton.dataset.value, { syncInput: true });
-    showToast('Значение из OCR подставлено');
-  }
+  handleClearDraft(event);
 }
 
 function handleReviewClick(event) {
@@ -1840,7 +1569,6 @@ function handleReviewClick(event) {
   if (!button) return;
   const action = button.dataset.action;
   if (action === 'send-water') sendWaterEmail();
-  else if (action === 'share-water') shareWater();
   else if (action === 'confirm-water') confirmWaterSent();
   else if (action === 'cancel-water-email') {
     if (reviewState) {
@@ -1858,6 +1586,14 @@ function handleReviewClick(event) {
   else if (action === 'close-review') closeReview();
 }
 
+function handleMeterInput(event) {
+  if (event.target.closest('[data-role="prev"]')) {
+    handlePrevInput(event);
+    return;
+  }
+  handleDraftInput(event);
+}
+
 function bindEvents() {
   el.settingsBtn.addEventListener('click', openSettings);
   el.reviewBtn.addEventListener('click', openReview);
@@ -1867,24 +1603,16 @@ function bindEvents() {
   });
 
   for (const container of [el.waterMeters, el.electricMeters]) {
-    container.addEventListener('input', handleDraftInput);
+    container.addEventListener('input', handleMeterInput);
+    container.addEventListener('change', handleMeterChange);
+    container.addEventListener('focusin', handleReadingFocus);
+    container.addEventListener('click', handleReadingClick);
     container.addEventListener('click', handleMeterClick);
   }
-
-  el.cameraInput.addEventListener('change', () => {
-    const meterId = pendingPhoto?.meterId;
-    const file = el.cameraInput.files?.[0];
-    pendingPhoto = null;
-    el.cameraInput.value = '';
-    if (meterId && file) handlePhoto(meterId, file);
-  });
-  el.galleryInput.addEventListener('change', () => {
-    const meterId = pendingPhoto?.meterId;
-    const file = el.galleryInput.files?.[0];
-    pendingPhoto = null;
-    el.galleryInput.value = '';
-    if (meterId && file) handlePhoto(meterId, file);
-  });
+  el.waterMeters.addEventListener('pointerdown', handleDrumDown);
+  el.waterMeters.addEventListener('pointermove', handleDrumMove);
+  el.waterMeters.addEventListener('pointerup', handleDrumUp);
+  el.waterMeters.addEventListener('pointercancel', handleDrumCancel);
 
   el.reviewContent.addEventListener('click', handleReviewClick);
 
@@ -1892,67 +1620,12 @@ function bindEvents() {
     node.addEventListener('click', () => {
       if (node.dataset.close === 'review') closeReview();
       if (node.dataset.close === 'settings') closeSettings();
-      if (node.dataset.close === 'crop') closeCropEditor();
     });
-  });
-
-  el.photoViewer.addEventListener('click', closePhoto);
-
-  el.cropRotateBtn.addEventListener('click', () => {
-    if (cropState) setCropRotation(cropState.rotation + 90);
-  });
-  el.cropZoomOutBtn.addEventListener('click', () => zoomCrop(1 / 1.35));
-  el.cropZoomInBtn.addEventListener('click', () => zoomCrop(1.35));
-  el.cropOcrBtn.addEventListener('click', runCropOcr);
-  el.cropManualBtn.addEventListener('click', cropManualInput);
-  el.cropCancelBtn.addEventListener('click', closeCropEditor);
-
-  el.cropCanvas.addEventListener('pointerdown', (event) => {
-    if (!cropState) return;
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    cropDrag = {
-      id: event.pointerId,
-      x: event.clientX,
-      y: event.clientY,
-      tx: cropState.tx,
-      ty: cropState.ty,
-    };
-    try {
-      el.cropCanvas.setPointerCapture(event.pointerId);
-    } catch {
-      /* ignore */
-    }
-    event.preventDefault();
-  });
-  el.cropCanvas.addEventListener('pointermove', (event) => {
-    if (!cropState || !cropDrag || event.pointerId !== cropDrag.id) return;
-    cropState.tx = cropDrag.tx + (event.clientX - cropDrag.x);
-    cropState.ty = cropDrag.ty + (event.clientY - cropDrag.y);
-    clampCropPan();
-    renderCrop();
-  });
-  const endCropDrag = (event) => {
-    if (!cropDrag || event.pointerId !== cropDrag.id) return;
-    cropDrag = null;
-    try {
-      el.cropCanvas.releasePointerCapture(event.pointerId);
-    } catch {
-      /* ignore */
-    }
-  };
-  el.cropCanvas.addEventListener('pointerup', endCropDrag);
-  el.cropCanvas.addEventListener('pointercancel', endCropDrag);
-  window.addEventListener('resize', () => {
-    if (cropState) setupCropViewport(true);
   });
 
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
-    if (!el.photoViewer.hidden) {
-      closePhoto();
-    } else if (!el.cropModal.hidden) {
-      closeCropEditor();
-    } else if (!el.reviewModal.hidden) {
+    if (!el.reviewModal.hidden) {
       closeReview();
     } else if (!el.settingsModal.hidden) {
       closeSettings();
@@ -1960,6 +1633,7 @@ function bindEvents() {
   });
 
   el.settingsForm.addEventListener('submit', handleSettingsSubmit);
+  el.meterSettings.addEventListener('click', handleMeterOrderClick);
   el.peLookupBtn.addEventListener('click', peLookup);
   el.exportBtn.addEventListener('click', exportData);
   el.reminderBtn.addEventListener('click', downloadReminderIcs);
@@ -2009,6 +1683,7 @@ function init() {
   window.__COUNTER_BUILD = BUILD;
   cacheElements();
   if (DEMO) el.demoBanner.hidden = false;
+  prefillDrafts();
   renderAll();
   bindEvents();
   registerServiceWorker();
