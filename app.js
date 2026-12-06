@@ -17,6 +17,7 @@ import {
   submissionsForMonth,
   addSubmission,
   isSameMonth,
+  STORAGE_KEY,
 } from './lib/state.js';
 import { recognizeImage, warmUpOcr, describeProgress } from './lib/ocr.js';
 import {
@@ -46,9 +47,49 @@ const ICONS = {
   alert: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.8 20h18.4L12 3Z"/><path d="M12 9v5"/><path d="M12 17.2v.1"/></svg>`,
 };
 
-const BUILD = '1.0.0+2026-12-06.5';
+const BUILD = '1.0.0+2026-12-06.6';
+const DEMO = new URLSearchParams(location.search).get('demo') === '1';
+const DEMO_KEY = 'counter.demo.state.v1';
+const STATE_KEY = DEMO ? DEMO_KEY : STORAGE_KEY;
 const el = {};
-let state = loadState();
+let state = loadState(STATE_KEY);
+
+if (DEMO) {
+  let changed = false;
+  if (!state.settings.tszhEmail) {
+    state.settings.tszhEmail = 'demo@example.invalid';
+    changed = true;
+  }
+  if (!state.settings.peAccount) {
+    state.settings.peAccount = '0000000000';
+    changed = true;
+  }
+  if (!state.settings.apartment) {
+    state.settings.apartment = '0';
+    changed = true;
+  }
+  if (!state.settings.name) {
+    state.settings.name = 'Тест';
+    changed = true;
+  }
+  for (const meter of state.meters.filter((item) => item.group === 'electricity')) {
+    if (meter.lastValue == null) {
+      meter.lastValue = meter.tariff === 'T1' ? 11893 : 496;
+      changed = true;
+    }
+  }
+  for (const meter of state.meters) {
+    if (meter.maxMonthly < 100000) {
+      meter.maxMonthly = 100000;
+      changed = true;
+    }
+  }
+  if (changed) saveState(state, STATE_KEY);
+}
+
+const peLookupFn = DEMO ? demoLookupMeasureForm : lookupMeasureForm;
+const peSubmitFn = DEMO ? demoSubmitAndVerify : submitAndVerify;
+const peVerifyFn = DEMO ? demoVerifyReadings : verifyReadings;
 const photos = new Map();
 const photoJobs = new Map();
 let pendingPhoto = null;
@@ -79,6 +120,7 @@ function icon(name) {
 
 function cacheElements() {
   el.headerSubtitle = document.getElementById('headerSubtitle');
+  el.demoBanner = document.getElementById('demoBanner');
   el.settingsBtn = document.getElementById('settingsBtn');
   el.statusCard = document.getElementById('statusCard');
   el.waterMeters = document.getElementById('waterMeters');
@@ -130,7 +172,7 @@ function cacheElements() {
 
 function saveStateSafe() {
   try {
-    saveState(state);
+    saveState(state, STATE_KEY);
     return true;
   } catch (error) {
     console.warn('Не удалось сохранить состояние', error);
@@ -641,7 +683,7 @@ function waterSectionHtml(derived) {
         return `<li><span>${escapeHtml(meter?.label || meterId)}</span><span class="value">${escapeHtml(meter ? formatReading(meter, value) : value)}</span></li>`;
       })
       .join('');
-    return `${html}<div class="notice success">Письмо отмечено как отправленное.</div><ul class="review-list">${lines}</ul></section>`;
+    return `${html}<div class="notice success">${DEMO ? 'Тест: письмо отмечено как отправленное (никуда не ушло).' : 'Письмо отмечено как отправленное.'}</div><ul class="review-list">${lines}</ul></section>`;
   }
 
   if (!derived.waterValuesReady) {
@@ -678,12 +720,16 @@ function waterSectionHtml(derived) {
   html += `<details class="review-email-preview"><summary>Тема и текст письма</summary><pre>${escapeHtml(`Тема: ${derived.waterEmail.subject}\n\n${derived.waterEmail.body}`)}</pre></details>`;
 
   if (reviewState.waterEmailOpened) {
-    html += '<div class="notice info">Письмо открыто в Mail. Нажмите «Отправить» и вернитесь сюда.</div>';
-    html += '<div class="review-actions"><button class="primary-button" type="button" data-action="confirm-water">Я отправил письмо</button><button class="secondary-button" type="button" data-action="cancel-water-email">Не отправлял</button></div>';
+    html += DEMO
+      ? '<div class="notice info">Тестовый режим: письмо не отправлено. Текст ниже. Нажмите «Я отправил письмо (тест)», чтобы проверить историю.</div>'
+      : '<div class="notice info">Письмо открыто в Mail. Нажмите «Отправить» и вернитесь сюда.</div>';
+    html += `<div class="review-actions"><button class="primary-button" type="button" data-action="confirm-water">${DEMO ? 'Я отправил письмо (тест)' : 'Я отправил письмо'}</button><button class="secondary-button" type="button" data-action="cancel-water-email">Не отправлял</button></div>`;
   } else {
-    html += '<div class="notice info">В Mail останется нажать «Отправить» — это единственный ручной шаг.</div>';
-    html += '<div class="review-actions"><button class="primary-button" type="button" data-action="send-water">Открыть письмо в Mail</button>';
-    if (derived.waterMeters.some((meter) => photos.has(meter.id))) {
+    html += DEMO
+      ? '<div class="notice info">Тестовый режим: письмо никуда не уйдёт. Проверьте текст и нажмите «Показать письмо (тест)».</div>'
+      : '<div class="notice info">В Mail останется нажать «Отправить» — это единственный ручной шаг.</div>';
+    html += `<div class="review-actions"><button class="primary-button" type="button" data-action="send-water">${DEMO ? 'Показать письмо (тест)' : 'Открыть письмо в Mail'}</button>`;
+    if (!DEMO && derived.waterMeters.some((meter) => photos.has(meter.id))) {
       html += '<button class="secondary-button" type="button" data-action="share-water">Поделиться с фото</button>';
     }
     html += '</div>';
@@ -729,7 +775,10 @@ function peSectionHtml(derived) {
       })
       .join('');
     if (reviewState.peResult.status === 'verified' || reviewState.peResult.status === 'manual') {
-      html += `<div class="notice success">${reviewState.peResult.status === 'verified' ? 'Показания приняты и подтверждены повторным чтением формы.' : 'Показания отмечены как принятые вручную.'}</div>`;
+      const successText = DEMO
+        ? (reviewState.peResult.status === 'verified' ? 'Тест: показания «приняты» и «подтверждены». На сайт ничего не ушло.' : 'Тест: показания отмечены как принятые вручную.')
+        : (reviewState.peResult.status === 'verified' ? 'Показания приняты и подтверждены повторным чтением формы.' : 'Показания отмечены как принятые вручную.');
+      html += `<div class="notice success">${successText}</div>`;
       if (lines) html += `<ul class="review-list">${lines}</ul>`;
       html += '<div class="review-actions"><button class="primary-button" type="button" data-action="close-review">Готово</button></div>';
       return `${html}</section>`;
@@ -740,10 +789,10 @@ function peSectionHtml(derived) {
     if (lines) html += `<ul class="review-list">${lines}</ul>`;
     if (reviewState.peResult.status === 'unverified') {
       html += '<div class="notice warning">Сайт ответил, но подтвердить принятие не удалось. Не отправляйте повторно, пока не проверите личный кабинет.</div>';
-      html += '<div class="review-actions"><button class="secondary-button" type="button" data-action="verify-pe">Проверить ещё раз</button><button class="secondary-button" type="button" data-action="manual-pe">Я проверил в ЛК — принято</button><button class="secondary-button" type="button" data-action="open-pe">Открыть форму на сайте</button></div>';
+      html += `<div class="review-actions"><button class="secondary-button" type="button" data-action="verify-pe">Проверить ещё раз</button><button class="secondary-button" type="button" data-action="manual-pe">Я проверил в ЛК — принято</button>${DEMO ? '' : '<button class="secondary-button" type="button" data-action="open-pe">Открыть форму на сайте</button>'}</div>`;
     } else {
       html += `<div class="notice error">${escapeHtml(reviewState.peResult.message)}</div>`;
-      html += '<div class="review-actions"><button class="secondary-button" type="button" data-action="verify-pe">Проверить принятие</button><button class="secondary-button" type="button" data-action="open-pe">Открыть форму на сайте</button><button class="secondary-button" type="button" data-action="copy-pe">Скопировать значения</button></div>';
+      html += `<div class="review-actions"><button class="secondary-button" type="button" data-action="verify-pe">Проверить принятие</button>${DEMO ? '' : '<button class="secondary-button" type="button" data-action="open-pe">Открыть форму на сайте</button>'}<button class="secondary-button" type="button" data-action="copy-pe">Скопировать значения</button></div>`;
     }
     return `${html}</section>`;
   }
@@ -771,7 +820,7 @@ function peSectionHtml(derived) {
 
   if (reviewState.peError) {
     html += `<div class="notice error">${escapeHtml(reviewState.peError)}</div>`;
-    html += '<div class="review-actions"><button class="secondary-button" type="button" data-action="reload-pe">Повторить проверку</button><button class="secondary-button" type="button" data-action="open-pe">Открыть форму на сайте</button></div>';
+    html += `<div class="review-actions"><button class="secondary-button" type="button" data-action="reload-pe">Повторить проверку</button>${DEMO ? '' : '<button class="secondary-button" type="button" data-action="open-pe">Открыть форму на сайте</button>'}</div>`;
     return `${html}</section>`;
   }
 
@@ -813,11 +862,13 @@ function peSectionHtml(derived) {
   if (reviewState.peLoading) {
     html += `<div class="notice info"><span class="spinner"></span> <span id="peProgress">${escapeHtml(reviewState.peLoadingLabel || 'Отправляю показания…')}</span></div>`;
   } else {
-    html += '<div class="notice info">После отправки приложение перечитает форму и проверит, что показания действительно приняты.</div>';
+    html += DEMO
+      ? '<div class="notice info">Тестовый режим: запрос никуда не уйдёт. После «отправки» история и последние показания обновятся локально.</div>'
+      : '<div class="notice info">После отправки приложение перечитает форму и проверит, что показания действительно приняты.</div>';
     html += '<div class="review-actions"><button class="primary-button" type="button" data-action="send-pe"';
     if (mismatchBlocks || lowerBlocks) html += ' disabled';
-    html += '>Отправить в Пермэнергосбыт</button>';
-    html += '<div class="button-row"><button class="secondary-button" type="button" data-action="open-pe">Открыть форму</button><button class="secondary-button" type="button" data-action="copy-pe">Скопировать</button></div></div>';
+    html += `>${DEMO ? 'Отправить (тест)' : 'Отправить в Пермэнергосбыт'}</button>`;
+    html += `<div class="button-row">${DEMO ? '' : '<button class="secondary-button" type="button" data-action="open-pe">Открыть форму</button>'}<button class="secondary-button" type="button" data-action="copy-pe">Скопировать</button></div></div>`;
   }
 
   return `${html}</section>`;
@@ -849,6 +900,17 @@ async function sendWaterEmail() {
     showToast(derived.waterEmail.error || 'Письмо не готово', 'error');
     return;
   }
+  if (DEMO) {
+    try {
+      await copyText(`Тема: ${derived.waterEmail.subject}\n\n${derived.waterEmail.body}`);
+    } catch {
+      /* ignore */
+    }
+    reviewState.waterEmailOpened = true;
+    renderReview();
+    showToast('Тест: письмо не отправлено, текст скопирован');
+    return;
+  }
   try {
     openMailto(derived.waterEmail);
     reviewState.waterEmailOpened = true;
@@ -860,6 +922,10 @@ async function sendWaterEmail() {
 }
 
 async function shareWater() {
+  if (DEMO) {
+    showToast('В тестовом режиме отправка недоступна');
+    return;
+  }
   const derived = deriveReview();
   if (!derived.waterEmail.ok) {
     showToast(derived.waterEmail.error || 'Письмо не готово', 'error');
@@ -922,6 +988,57 @@ function confirmWaterSent() {
   showToast('Письмо отмечено как отправленное');
 }
 
+function demoPeForm() {
+  const t1 = getMeter(state, 'electric_day')?.lastValue;
+  const t2 = getMeter(state, 'electric_night')?.lastValue;
+  return {
+    accountId: 'DEMO',
+    address: 'Демо-адрес, кв. 0',
+    meterType: 'Электроэнергия (демо)',
+    meterNumber: '000000',
+    tariffs: [
+      { tariff: 'T1', label: 'день', fieldName: 'demo_t1', previousValue: t1 == null ? 11893 : Number(t1), meterName: 'Электроэнергия (демо)' },
+      { tariff: 'T2', label: 'ночь', fieldName: 'demo_t2', previousValue: t2 == null ? 496 : Number(t2), meterName: 'Электроэнергия (демо)' },
+    ],
+    hiddenFields: { account_id: 'DEMO', is_business_proc_step4: '0', totalSum: '0', action: 'measures_without_auth' },
+  };
+}
+
+function demoSleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function demoLookupMeasureForm() {
+  await demoSleep(350);
+  return demoPeForm();
+}
+
+async function demoSubmitAndVerify(account, readings, { onProgress } = {}) {
+  onProgress?.('lookup');
+  await demoSleep(300);
+  const before = demoPeForm();
+  const form = demoPeForm();
+  for (const [tariff, value] of Object.entries(readings)) {
+    const row = form.tariffs.find((item) => item.tariff === tariff);
+    if (row) row.previousValue = Number(value);
+  }
+  onProgress?.('submit');
+  await demoSleep(450);
+  onProgress?.('verify');
+  await demoSleep(450);
+  return { before, submitted: { status: 200, text: 'demo' }, verified: true, form };
+}
+
+async function demoVerifyReadings(account, readings) {
+  await demoSleep(400);
+  const form = demoPeForm();
+  for (const [tariff, value] of Object.entries(readings)) {
+    const row = form.tariffs.find((item) => item.tariff === tariff);
+    if (row) row.previousValue = Number(value);
+  }
+  return { verified: true, form };
+}
+
 async function loadPeForm() {
   if (!reviewState) return;
   const account = reviewState.peAccount || String(state.settings.peAccount || '').trim();
@@ -933,7 +1050,7 @@ async function loadPeForm() {
   rs.peResult = null;
   renderReview();
   try {
-    const form = await lookupMeasureForm(account);
+    const form = await peLookupFn(account);
     if (reviewState !== rs) return;
     rs.peForm = form;
     rs.peLoading = false;
@@ -1012,7 +1129,7 @@ async function sendPe() {
   };
 
   try {
-    const result = await submitAndVerify(account, readings, {
+    const result = await peSubmitFn(account, readings, {
       onProgress: (step) => {
         if (reviewState === rs) setPeProgress(steps[step] || 'Отправляю…');
       },
@@ -1052,7 +1169,7 @@ async function verifyPeAgain() {
   rs.peError = '';
   renderReview();
   try {
-    const result = await verifyReadings(rs.peAccount, readings, { attempts: 4, initialDelayMs: 500, delayMs: 3000 });
+    const result = await peVerifyFn(rs.peAccount, readings, { attempts: 4, initialDelayMs: 500, delayMs: 3000 });
     if (result.verified) {
       applyPeSuccess(readings, 'verified');
       return;
@@ -1083,6 +1200,10 @@ function manualConfirmPe() {
 }
 
 function openPeForm() {
+  if (DEMO) {
+    showToast('В тестовом режиме на сайт ничего не отправляется');
+    return;
+  }
   const readings = reviewState?.peResult?.readings || deriveReview().readings;
   if (readings && Object.keys(readings).length) {
     copyText(peClipboardText(readings)).catch(() => {});
@@ -1221,7 +1342,7 @@ async function peLookup() {
   el.peLookupResult.className = 'lookup-result';
   el.peLookupResult.innerHTML = '<span class="spinner"></span> Запрашиваю форму на сайте…';
   try {
-    const form = await lookupMeasureForm(account);
+    const form = await peLookupFn(account);
     state.settings.peAccount = account;
     state.settings.peAddress = form.address;
     state.settings.peMeterType = form.meterType;
@@ -1373,7 +1494,7 @@ function importData(file) {
 function resetAll() {
   if (!window.confirm('Удалить все настройки, историю и черновики?')) return;
   if (!window.confirm('Точно удалить? Восстановить можно только из экспорта.')) return;
-  resetState();
+  resetState(STATE_KEY);
   window.location.reload();
 }
 
@@ -1887,6 +2008,7 @@ function registerServiceWorker() {
 function init() {
   window.__COUNTER_BUILD = BUILD;
   cacheElements();
+  if (DEMO) el.demoBanner.hidden = false;
   renderAll();
   bindEvents();
   registerServiceWorker();

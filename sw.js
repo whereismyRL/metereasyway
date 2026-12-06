@@ -2,7 +2,7 @@
  * API Пермэнергосбыта не кэшируем — только сеть.
  */
 
-const VERSION = 'counter-v8';
+const VERSION = 'counter-v9';
 const APP_CACHE = `${VERSION}-app`;
 const RUNTIME_CACHE = `${VERSION}-runtime`;
 

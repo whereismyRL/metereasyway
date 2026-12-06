@@ -1340,3 +1340,26 @@ h1 {
 .crop-footer .button-row .secondary-button {
   flex: 1;
 }
+
+
+/* Demo banner */
+
+.demo-banner {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  color: var(--amber);
+  background: var(--amber-soft);
+  border: 1px solid color-mix(in srgb, var(--amber) 28%, var(--line));
+  border-radius: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.demo-banner strong {
+  font-weight: 750;
+}
+
+.demo-banner a {
+  color: inherit;
+  font-weight: 750;
+}
