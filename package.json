@@ -1,0 +1,10 @@
+{
+  "name": "counter-pwa",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Личная PWA для передачи показаний счётчиков",
+  "scripts": {
+    "start": "python3 -m http.server 8080 --bind 127.0.0.1"
+  }
+}

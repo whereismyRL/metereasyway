@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Показания</title>
+    <meta name="description" content="Личный помощник для передачи показаний счётчиков воды и электроэнергии" />
+    <meta name="theme-color" content="#0f766e" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Показания" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <link rel="icon" href="./icons/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="app-header">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4.5 18a7.5 7.5 0 0 1 15 0" />
+              <path d="M12 18 16 8.5" />
+              <circle cx="12" cy="18" r="1.6" fill="currentColor" stroke="none" />
+              <path d="M6.5 14.2 5.4 12.8M17.5 14.2l1.1-1.4M12 6.5V5" />
+            </svg>
+          </div>
+          <div>
+            <h1>Показания</h1>
+            <p id="headerSubtitle" class="subtitle">Загрузка…</p>
+          </div>
+        </div>
+        <button id="settingsBtn" class="icon-button" type="button" aria-label="Настройки">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 7h9M15 7h5M4 12h3M10 12h10M4 17h11M17 17h3" />
+            <circle cx="13" cy="7" r="1.6" fill="currentColor" stroke="none" />
+            <circle cx="8" cy="12" r="1.6" fill="currentColor" stroke="none" />
+            <circle cx="15" cy="17" r="1.6" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+      </header>
+
+      <main id="main">
+        <section id="statusCard" class="status-card" aria-live="polite"></section>
+
+        <section class="meter-section">
+          <div class="section-heading">
+            <h2>Вода</h2>
+            <span id="waterHint" class="hint"></span>
+          </div>
+          <div id="waterMeters" class="meter-list"></div>
+        </section>
+
+        <section class="meter-section">
+          <div class="section-heading">
+            <h2>Электроэнергия</h2>
+            <span id="electricHint" class="hint"></span>
+          </div>
+          <div id="electricMeters" class="meter-list"></div>
+        </section>
+
+        <section class="history-section">
+          <div class="section-heading">
+            <h2>История</h2>
+          </div>
+          <div id="historyList" class="history-list"></div>
+        </section>
+
+        <p class="privacy-note">
+          Данные хранятся только на этом устройстве. Сервера нет.
+        </p>
+      </main>
+
+      <div class="bottom-bar">
+        <button id="reviewBtn" class="primary-button" type="button">Проверить и отправить</button>
+      </div>
+    </div>
+
+    <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden />
+    <input id="galleryInput" type="file" accept="image/*" hidden />
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <div id="photoViewer" class="photo-viewer" hidden>
+      <img id="photoViewerImg" alt="Фото счётчика" />
+    </div>
+
+    <div id="cropModal" class="modal" hidden>
+      <div class="modal-backdrop" data-close="crop"></div>
+      <div class="modal-sheet crop-sheet" role="dialog" aria-modal="true" aria-labelledby="cropTitle">
+        <header class="sheet-header">
+          <h2 id="cropTitle">Кадр счётчика</h2>
+          <button class="icon-button" type="button" data-close="crop" aria-label="Закрыть">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </header>
+        <div class="crop-body">
+          <div id="cropViewport" class="crop-viewport">
+            <canvas id="cropCanvas"></canvas>
+            <div id="cropFrame" class="crop-frame">
+              <div id="cropGrid" class="crop-grid"></div>
+              <span class="crop-hint">Цифры — в рамке</span>
+            </div>
+          </div>
+          <div class="crop-controls">
+            <button id="cropRotateBtn" class="secondary-button" type="button">Повернуть</button>
+            <div class="crop-zoom">
+              <button id="cropZoomOutBtn" class="icon-button" type="button" aria-label="Уменьшить">−</button>
+              <button id="cropZoomInBtn" class="icon-button" type="button" aria-label="Увеличить">+</button>
+            </div>
+          </div>
+          <p id="cropHelp" class="hint">
+            Двигайте фото пальцем. Если оно лежит на боку — «Повернуть».
+          </p>
+        </div>
+        <footer class="sheet-footer crop-footer">
+          <button id="cropOcrBtn" class="primary-button" type="button">Распознать</button>
+          <div class="button-row">
+            <button id="cropManualBtn" class="secondary-button" type="button">Ввести вручную</button>
+            <button id="cropCancelBtn" class="secondary-button" type="button">Отмена</button>
+          </div>
+        </footer>
+      </div>
+    </div>
+
+    <div id="reviewModal" class="modal" hidden>
+      <div class="modal-backdrop" data-close="review"></div>
+      <div class="modal-sheet review-sheet" role="dialog" aria-modal="true" aria-labelledby="reviewTitle">
+        <header class="sheet-header">
+          <h2 id="reviewTitle">Проверка</h2>
+          <button class="icon-button" type="button" data-close="review" aria-label="Закрыть">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </header>
+        <div id="reviewContent" class="sheet-content"></div>
+      </div>
+    </div>
+
+    <div id="settingsModal" class="modal" hidden>
+      <div class="modal-backdrop" data-close="settings"></div>
+      <div class="modal-sheet settings-sheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+        <header class="sheet-header">
+          <h2 id="settingsTitle">Настройки</h2>
+          <button class="icon-button" type="button" data-close="settings" aria-label="Закрыть">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </header>
+
+        <form id="settingsForm" class="sheet-content settings-content" novalidate>
+          <section class="settings-section">
+            <h3>Квартира и письмо</h3>
+            <label class="field">
+              <span>Квартира</span>
+              <input id="setApartment" type="text" inputmode="numeric" placeholder="123" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span>ФИО (для подписи)</span>
+              <input id="setName" type="text" placeholder="Иванов Иван" autocomplete="name" />
+            </label>
+            <label class="field">
+              <span>Email ТСЖ</span>
+              <input id="setTszhEmail" type="email" placeholder="tszh@example.ru" autocomplete="email" />
+            </label>
+            <label class="field">
+              <span>Тема письма</span>
+              <input id="setEmailSubject" type="text" />
+            </label>
+            <label class="field">
+              <span>Заголовок письма</span>
+              <textarea id="setEmailHeader" rows="2"></textarea>
+            </label>
+            <label class="field">
+              <span>Подпись</span>
+              <textarea id="setEmailFooter" rows="2"></textarea>
+            </label>
+            <p class="hint">
+              Подстановки: <code>{month}</code>, <code>{date}</code>, <code>{apartment}</code>,
+              <code>{name}</code>. Строки с показаниями воды добавляются автоматически.
+            </p>
+          </section>
+
+          <section class="settings-section">
+            <h3>Электроэнергия</h3>
+            <label class="field">
+              <span>Лицевой счёт</span>
+              <input id="setPeAccount" type="text" inputmode="numeric" placeholder="10–11 цифр" autocomplete="off" />
+            </label>
+            <button id="peLookupBtn" class="secondary-button" type="button">Проверить счёт</button>
+            <div id="peLookupResult" class="lookup-result" hidden></div>
+            <p class="hint">
+              Это тот же публичный способ, что и форма на сайте. Проверка ничего не отправляет.
+            </p>
+          </section>
+
+          <section class="settings-section">
+            <h3>Счётчики</h3>
+            <p class="hint">
+              Для воды указывайте количество чёрных цифр (обычно 5). Для электроэнергии — целую
+              часть показания. «Предыдущее» можно ввести вручную или получить из формы
+              Пермэнергосбыта.
+            </p>
+            <div id="meterSettings" class="meter-settings"></div>
+          </section>
+
+          <section class="settings-section">
+            <h3>Установка на iPhone</h3>
+            <p class="hint">
+              Откройте сайт в Safari → «Поделиться» → «На экран "Домой"». После этого приложение
+              будет запускаться как обычное, без App Store и подписи.
+            </p>
+            <button id="installBtn" class="secondary-button" type="button" hidden>Установить приложение</button>
+          </section>
+
+          <section class="settings-section">
+            <h3>Напоминание</h3>
+            <p class="hint">
+              Ежемесячное событие 23-го числа в 09:00. Файл откроется в Календаре —
+              добавьте его один раз, и iPhone будет напоминать сам.
+            </p>
+            <button id="reminderBtn" class="secondary-button" type="button">Добавить в календарь</button>
+          </section>
+
+          <section class="settings-section">
+            <h3>Данные</h3>
+            <div class="button-row">
+              <button id="exportBtn" class="secondary-button" type="button">Скачать JSON</button>
+              <label class="secondary-button file-button">
+                Импорт JSON
+                <input id="importInput" type="file" accept="application/json,.json" hidden />
+              </label>
+            </div>
+            <button id="resetBtn" class="danger-button" type="button">Сбросить все данные</button>
+            <p class="hint">
+              Регулярно делайте экспорт: Safari может очистить данные сайта при нехватке места.
+            </p>
+          </section>
+
+          <p id="settingsVersion" class="version-note"></p>
+        </form>
+
+        <footer class="sheet-footer">
+          <button id="saveSettingsBtn" class="primary-button" type="submit" form="settingsForm">Сохранить</button>
+        </footer>
+      </div>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
