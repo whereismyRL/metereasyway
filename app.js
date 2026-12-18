@@ -15,6 +15,7 @@ import {
   formatDateTime,
   deadlineInfo,
   submissionsForMonth,
+  currentMonthKey,
   addSubmission,
   isSameMonth,
   STORAGE_KEY,
@@ -44,9 +45,11 @@ const ICONS = {
   arrow: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg>`,
   kitchen: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10h14v5a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4v-5Z"/><path d="M3 10h18"/><path d="M3 13h2M19 13h2"/><path d="M9 7c-.6-.8.6-1.2 0-2M14 7c-.6-.8.6-1.2 0-2"/></svg>`,
   bath: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16v3a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5v-3Z"/><path d="M7 12V6a2 2 0 0 1 4 0"/><path d="M8 20l-1 1.5M16 20l1 1.5"/><path d="M8 8h5"/></svg>`,
+  cross: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>`,
+  plane: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="m21 3-6.5 18-4-7.5L3 9.5 21 3Z"/></svg>`,
 };
 
-const BUILD = '1.0.0+2026-12-18.7';
+const BUILD = '1.0.0+2026-12-18.9';
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const DEMO_KEY = 'counter.demo.state.v1';
 const STATE_KEY = DEMO ? DEMO_KEY : STORAGE_KEY;
@@ -95,6 +98,8 @@ let deferredInstallPrompt = null;
 let swRefreshing = false;
 let waterPickerState = null;
 let waterWheelRaf = null;
+let activeTab = 'readings';
+let viewMonthDate = null;
 const WATER_WHEEL_ITEM_HEIGHT = 40;
 
 function escapeHtml(value) {
@@ -120,16 +125,17 @@ function cacheElements() {
   el.readingsView = document.getElementById('readingsView');
   el.historyView = document.getElementById('historyView');
   el.settingsView = document.getElementById('settingsView');
-  el.readingsBar = document.getElementById('readingsBar');
   el.settingsBar = document.getElementById('settingsBar');
   el.tabBar = document.getElementById('tabBar');
+  el.monthNav = document.getElementById('monthNav');
+  el.prevMonthBtn = document.getElementById('prevMonthBtn');
+  el.nextMonthBtn = document.getElementById('nextMonthBtn');
   el.statusCard = document.getElementById('statusCard');
   el.waterMeters = document.getElementById('waterMeters');
   el.electricMeters = document.getElementById('electricMeters');
   el.waterHint = document.getElementById('waterHint');
   el.electricHint = document.getElementById('electricHint');
   el.historyList = document.getElementById('historyList');
-  el.reviewBtn = document.getElementById('reviewBtn');
   el.toast = document.getElementById('toast');
   el.reviewModal = document.getElementById('reviewModal');
   el.reviewContent = document.getElementById('reviewContent');
@@ -184,11 +190,99 @@ function updateBodyLock() {
   document.body.classList.toggle('modal-open', locked);
 }
 
+function currentMonthStart() {
+  return monthStart(new Date());
+}
+
+function isViewingCurrentMonth() {
+  const current = currentMonthStart();
+  return viewMonthDate.getFullYear() === current.getFullYear()
+    && viewMonthDate.getMonth() === current.getMonth();
+}
+
+function earliestSubmissionMonth() {
+  let earliest = null;
+  for (const submission of state.submissions || []) {
+    const date = new Date(submission?.at);
+    if (Number.isNaN(date.getTime())) continue;
+    const start = monthStart(date);
+    if (!earliest || start.getTime() < earliest.getTime()) earliest = start;
+  }
+  return earliest;
+}
+
+function historyFloorMonth() {
+  const current = currentMonthStart();
+  const fallback = addMonths(current, -24);
+  const earliest = earliestSubmissionMonth();
+  return earliest && earliest.getTime() < fallback.getTime() ? earliest : fallback;
+}
+
+function monthNavState() {
+  const current = currentMonthStart();
+  const floor = historyFloorMonth();
+  return {
+    canPrev: addMonths(viewMonthDate, -1).getTime() >= floor.getTime(),
+    canNext: viewMonthDate.getTime() < current.getTime(),
+  };
+}
+
+function shiftViewMonth(delta) {
+  const current = currentMonthStart();
+  const floor = historyFloorMonth();
+  let next = addMonths(viewMonthDate, delta);
+  if (next.getTime() > current.getTime()) next = current;
+  if (next.getTime() < floor.getTime()) next = floor;
+  if (next.getTime() === viewMonthDate.getTime()) return;
+  viewMonthDate = next;
+  renderAll();
+}
+
 function renderHeader() {
   const now = new Date();
-  const deadline = deadlineInfo(state, now);
-  const suffix = deadline.passed ? 'дедлайн прошёл' : `приём до ${deadline.label}`;
-  el.headerSubtitle.textContent = `${monthLabelCap(now)} · ${suffix}`;
+  if (activeTab === 'history') {
+    el.headerSubtitle.textContent = 'История отправок';
+  } else if (activeTab === 'settings') {
+    el.headerSubtitle.textContent = 'Настройки приложения';
+  } else if (!isViewingCurrentMonth()) {
+    el.headerSubtitle.textContent = `${monthLabelCap(viewMonthDate)} · история`;
+  } else {
+    const deadline = deadlineInfo(state, now);
+    const suffix = deadline.passed ? 'дедлайн прошёл' : `приём до ${deadline.label}`;
+    el.headerSubtitle.textContent = `${monthLabelCap(now)} · ${suffix}`;
+  }
+  const nav = monthNavState();
+  el.monthNav.hidden = activeTab !== 'readings';
+  el.prevMonthBtn.disabled = !nav.canPrev;
+  el.nextMonthBtn.disabled = !nav.canNext;
+}
+
+function findSubmissionValueForMeter(meterId, monthDate, { before = false } = {}) {
+  const start = monthStart(monthDate);
+  let bestTime = -Infinity;
+  let value = null;
+  for (const submission of state.submissions || []) {
+    if (!submission?.values || !Object.prototype.hasOwnProperty.call(submission.values, meterId)) continue;
+    const submitted = Number(submission.values[meterId]);
+    if (!Number.isFinite(submitted)) continue;
+    const date = new Date(submission.at);
+    if (Number.isNaN(date.getTime())) continue;
+    const subStart = monthStart(date);
+    const matches = before ? subStart.getTime() < start.getTime() : subStart.getTime() === start.getTime();
+    if (!matches) continue;
+    if (date.getTime() > bestTime) {
+      bestTime = date.getTime();
+      value = submitted;
+    }
+  }
+  return value;
+}
+
+function historicalDataForMeter(meter) {
+  return {
+    previous: findSubmissionValueForMeter(meter.id, viewMonthDate, { before: true }),
+    current: findSubmissionValueForMeter(meter.id, viewMonthDate),
+  };
 }
 
 function lastSentText(meter) {
@@ -344,17 +438,36 @@ function refreshCurrentControl(card, meter) {
   container.innerHTML = currentControlHtml(meter);
 }
 
-function createMeterCard(meter, { inRoom = false } = {}) {
+function createMeterCard(meter, { inRoom = false, historical = false } = {}) {
   const isWater = meter.group === 'water';
   const digits = Number(meter.digits) || 5;
-  const prev = meter.lastValue == null ? '' : formatReading(meter, meter.lastValue);
-  const months = meterMonthCaptions(meter);
+  const history = historical ? historicalDataForMeter(meter) : null;
+  const prevValue = historical ? history.previous : meter.lastValue;
+  const prev = prevValue == null ? '' : formatReading(meter, prevValue);
+  const months = historical
+    ? {
+        previous: monthTitle(addMonths(monthStart(viewMonthDate), -1)),
+        current: monthTitle(viewMonthDate),
+      }
+    : meterMonthCaptions(meter);
   const room = inRoom ? null : meterRoom(meter);
   const displayLabel = inRoom
     ? (String(meter.label || '').replace(/\s+(кухня|ванная)\s*$/i, '').trim() || meter.label)
     : meter.label;
+  const currentControl = historical
+    ? `<input class="${isWater ? 'water-input' : 'elec-input'}" data-role="input" type="text" value="${escapeHtml(history.current == null ? '' : formatReading(meter, history.current))}" placeholder="—" disabled tabindex="-1" aria-label="Текущее показание: ${escapeHtml(meter.label)}">`
+    : currentControlHtml(meter);
+  let metaClass = 'meter-row-meta';
+  let metaText = '';
+  if (historical && history.current != null && history.previous != null) {
+    const delta = history.current - history.previous;
+    if (delta !== 0) {
+      metaText = `${delta > 0 ? '+' : ''}${delta} ${meterUnit(meter)}`;
+      metaClass += delta > 0 ? ' is-ok' : ' is-invalid';
+    }
+  }
   const card = document.createElement('article');
-  card.className = `meter-row ${meterToneClass(meter)}`;
+  card.className = `meter-row ${meterToneClass(meter)}${historical ? ' is-historical' : ''}`;
   card.dataset.meterId = meter.id;
   card.innerHTML = `
     <div class="meter-row-head">
@@ -364,18 +477,18 @@ function createMeterCard(meter, { inRoom = false } = {}) {
       </div>
       <div class="meter-row-side">
         ${room ? `<span class="meter-row-room" aria-hidden="true">${icon(room)}</span>` : ''}
-        <div class="meter-row-meta" data-role="warning"></div>
+        <div class="${metaClass}" data-role="warning">${escapeHtml(metaText)}</div>
       </div>
     </div>
     <div class="meter-row-values">
       <div class="meter-field">
         <span class="meter-field-caption">${escapeHtml(months.previous)}</span>
-        <input class="prev-input" data-role="prev" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="${escapeHtml(prev)}" maxlength="${digits}" placeholder="—" aria-label="Предыдущее показание: ${escapeHtml(meter.label)}">
+        <input class="prev-input" data-role="prev" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="${escapeHtml(prev)}" maxlength="${digits}" placeholder="—" aria-label="Предыдущее показание: ${escapeHtml(meter.label)}"${historical ? ' disabled tabindex="-1"' : ''}>
       </div>
       <span class="meter-row-arrow" aria-hidden="true">${icon('arrow')}</span>
       <div class="meter-field">
         <span class="meter-field-caption">${escapeHtml(months.current)}</span>
-        <span class="meter-row-current" data-role="current-control">${currentControlHtml(meter)}</span>
+        <span class="meter-row-current" data-role="current-control">${currentControl}</span>
       </div>
     </div>
   `;
@@ -401,9 +514,9 @@ function groupWaterMeters(meters) {
   return groups;
 }
 
-function createWaterRoomCard(room, meters) {
+function createWaterRoomCard(room, meters, { historical = false } = {}) {
   const card = document.createElement('article');
-  card.className = 'water-room-card';
+  card.className = `water-room-card${historical ? ' is-historical' : ''}`;
   card.dataset.room = room;
   const title = room === 'kitchen' ? 'Кухня' : 'Ванная';
   card.innerHTML = `
@@ -414,13 +527,14 @@ function createWaterRoomCard(room, meters) {
     <div class="water-room-rows"></div>
   `;
   const rows = card.querySelector('.water-room-rows');
-  for (const meter of meters) rows.appendChild(createMeterCard(meter, { inRoom: true }));
+  for (const meter of meters) rows.appendChild(createMeterCard(meter, { inRoom: true, historical }));
   return card;
 }
 
 function renderMeters() {
   el.waterMeters.innerHTML = '';
   el.electricMeters.innerHTML = '';
+  const historical = !isViewingCurrentMonth();
   for (const group of ['water', 'electricity']) {
     const container = group === 'water' ? el.waterMeters : el.electricMeters;
     const meters = enabledMeters(state, group);
@@ -431,16 +545,18 @@ function renderMeters() {
     if (group === 'water') {
       for (const roomGroup of groupWaterMeters(meters)) {
         if (roomGroup.room) {
-          container.appendChild(createWaterRoomCard(roomGroup.room, roomGroup.meters));
+          container.appendChild(createWaterRoomCard(roomGroup.room, roomGroup.meters, { historical }));
         } else {
-          for (const meter of roomGroup.meters) container.appendChild(createMeterCard(meter));
+          for (const meter of roomGroup.meters) container.appendChild(createMeterCard(meter, { historical }));
         }
       }
     } else {
-      for (const meter of meters) container.appendChild(createMeterCard(meter));
+      for (const meter of meters) container.appendChild(createMeterCard(meter, { historical }));
     }
   }
-  for (const meter of enabledMeters(state)) updateCardVisuals(meter.id);
+  if (!historical) {
+    for (const meter of enabledMeters(state)) updateCardVisuals(meter.id);
+  }
   updateHints();
 }
 
@@ -449,12 +565,36 @@ function meterCard(id) {
     || el.electricMeters.querySelector(`[data-meter-id="${id}"]`);
 }
 
+function currentMonthDoneMeterIds() {
+  const done = new Set();
+  for (const submission of submissionsForMonth(state)) {
+    for (const [meterId, value] of Object.entries(submission.values || {})) {
+      if (value != null) done.add(meterId);
+    }
+  }
+  for (const meter of enabledMeters(state)) {
+    if (isMeterUpdated(meter)) done.add(meter.id);
+  }
+  return done;
+}
+
 function updateHints() {
+  const historical = !isViewingCurrentMonth();
+  const done = historical ? null : currentMonthDoneMeterIds();
   for (const group of ['water', 'electricity']) {
     const meters = enabledMeters(state, group);
-    const updated = meters.filter(isMeterUpdated).length;
     const hint = group === 'water' ? el.waterHint : el.electricHint;
-    hint.textContent = meters.length ? `${updated}/${meters.length} обновлено` : 'нет включённых';
+    if (!meters.length) {
+      hint.textContent = 'нет включённых';
+      continue;
+    }
+    if (historical) {
+      const filled = meters.filter((meter) => historicalDataForMeter(meter).current != null).length;
+      hint.textContent = `${filled}/${meters.length} за месяц`;
+    } else {
+      const updated = meters.filter((meter) => done.has(meter.id)).length;
+      hint.textContent = `${updated}/${meters.length} обновлено`;
+    }
   }
 }
 
@@ -538,6 +678,7 @@ function updateMeterDraft(id, raw, { syncInput = false } = {}) {
 }
 
 function handleDraftInput(event) {
+  if (!isViewingCurrentMonth()) return;
   const input = event.target.closest('[data-role="input"]');
   if (!input || input.readOnly) return;
   const card = input.closest('[data-meter-id]');
@@ -548,6 +689,7 @@ function handleDraftInput(event) {
 }
 
 function handlePrevInput(event) {
+  if (!isViewingCurrentMonth()) return;
   const prevInput = event.target.closest('[data-role="prev"]');
   if (!prevInput) return;
   const card = prevInput.closest('[data-meter-id]');
@@ -596,6 +738,7 @@ function handleMeterChange(event) {
 }
 
 function handleReadingFocus(event) {
+  if (!isViewingCurrentMonth()) return;
   const input = event.target.closest('[data-role="input"]');
   if (!input) return;
   const card = input.closest('[data-meter-id]');
@@ -621,6 +764,7 @@ function handleReadingFocus(event) {
 }
 
 function handleReadingClick(event) {
+  if (!isViewingCurrentMonth()) return;
   const input = event.target.closest('[data-role="input"]');
   if (!input) return;
   const card = input.closest('[data-meter-id]');
@@ -679,6 +823,7 @@ function handleWaterWheelScroll() {
 }
 
 function openWaterPicker(meter) {
+  if (!isViewingCurrentMonth()) return;
   if (!meter || meter.group !== 'water' || meter.lastValue == null) return;
   const { values } = waterOptionValues(meter);
   const selected = meter.draft ? formatReading(meter, meter.draft) : formatReading(meter, meter.lastValue);
@@ -731,6 +876,7 @@ function closeWaterPicker({ commit = false } = {}) {
 }
 
 function handleMeterClick(event) {
+  if (!isViewingCurrentMonth()) return;
   const trigger = event.target.closest('[data-picker="water"]');
   if (!trigger) return;
   const card = trigger.closest('[data-meter-id]');
@@ -739,45 +885,32 @@ function handleMeterClick(event) {
 }
 
 function renderStatus() {
-  const now = new Date();
   const meters = enabledMeters(state);
-  const filled = meters.filter(isMeterUpdated).length;
-  const waterMeters = enabledMeters(state, 'water');
-  const electricMeters = enabledMeters(state, 'electricity');
-  const monthSubs = submissionsForMonth(state);
-  const waterSent = monthSubs.some((submission) => submission.type === 'water' && submission.water?.email === 'confirmed');
-  const peSent = monthSubs.some((submission) => submission.type === 'electricity' && ['verified', 'manual'].includes(submission.pe?.status));
-  const missingConfig = !state.settings.tszhEmail || !state.settings.peAccount;
-  const allSent = meters.length > 0
-    && (!waterMeters.length || waterSent)
-    && (!electricMeters.length || peSent);
-
-  let title = `Обновлено ${filled} из ${meters.length}`;
-  let text = '';
-  if (!meters.length) {
-    title = 'Все счётчики выключены';
-    text = 'Включите нужные счётчики в настройках.';
-  } else if (allSent) {
-    title = 'За этот месяц всё отправлено';
-    text = 'Все показания отмечены как переданные.';
+  const historical = !isViewingCurrentMonth();
+  let done;
+  if (historical) {
+    done = new Set();
+    for (const meter of meters) {
+      if (findSubmissionValueForMeter(meter.id, viewMonthDate) != null) done.add(meter.id);
+    }
   } else {
-    const parts = [];
-    if (waterMeters.length) parts.push(`Вода: ${waterSent ? 'отправлена' : 'не отправлена'}`);
-    if (electricMeters.length) parts.push(`ЭЭ: ${peSent ? 'отправлена' : 'не отправлена'}`);
-    text = parts.join(' · ');
-    if (missingConfig) text += '. Настройте email ТСЖ и лицевой счёт.';
+    done = currentMonthDoneMeterIds();
   }
-
-  const percent = allSent ? 100 : meters.length ? Math.round((filled / meters.length) * 100) : 0;
+  const items = meters.map((meter) => {
+    const ok = done.has(meter.id);
+    const type = meter.group === 'water' ? 'water' : 'bolt';
+    const statusText = ok ? 'обновлено' : 'не обновлено';
+    const label = `${meter.label}: ${statusText}`;
+    return `
+      <span class="status-meter ${meterToneClass(meter)} ${ok ? 'is-ok' : 'is-pending'}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">
+        <span class="status-meter-icon">${icon(type)}</span>
+        <span class="status-meter-badge">${icon(ok ? 'check' : 'cross')}</span>
+      </span>
+    `;
+  }).join('');
   el.statusCard.innerHTML = `
-    <div class="status-row">
-      <div>
-        <h2>${escapeHtml(title)}</h2>
-        <p>${escapeHtml(text)}</p>
-      </div>
-      <button class="status-link" type="button" data-action="open-settings">Настроить</button>
-    </div>
-    <div class="progress-bar"><span style="width:${percent}%"></span></div>
+    <div class="status-meters">${items || '<span class="hint">Нет счётчиков</span>'}</div>
+    ${historical ? '' : `<button class="status-send-btn" type="button" data-action="open-review" aria-label="Проверить и отправить">${icon('plane')}</button>`}
   `;
 }
 
@@ -863,7 +996,7 @@ function closeReview() {
 }
 
 function openReview() {
-  if (!el.reviewModal.hidden) return;
+  if (!isViewingCurrentMonth() || !el.reviewModal.hidden) return;
   const derived = deriveReview();
   if (!derived.waterValuesReady && !derived.electricReady) {
     showToast('Сначала заполните хотя бы воду или электроэнергию', 'error');
@@ -1421,11 +1554,11 @@ function fillSettingsForm() {
 
 function setActiveTab(tab) {
   const next = ['readings', 'history', 'settings'].includes(tab) ? tab : 'readings';
+  activeTab = next;
   document.body.dataset.tab = next;
   el.readingsView.hidden = next !== 'readings';
   el.historyView.hidden = next !== 'history';
   el.settingsView.hidden = next !== 'settings';
-  el.readingsBar.hidden = next !== 'readings';
   el.settingsBar.hidden = next !== 'settings';
   el.tabBar.querySelectorAll('.tab-item[data-tab]').forEach((item) => {
     const active = item.dataset.tab === next;
@@ -1435,6 +1568,7 @@ function setActiveTab(tab) {
   });
   if (next === 'settings') fillSettingsForm();
   if (next === 'history') renderHistory();
+  renderHeader();
   window.scrollTo(0, 0);
 }
 
@@ -1571,6 +1705,7 @@ function handleSettingsSubmit(event) {
       }
     }
     saveStateSafe();
+    viewMonthDate = currentMonthStart();
     setActiveTab('readings');
     renderAll();
     showToast('Настройки сохранены');
@@ -1804,10 +1939,11 @@ function bindEvents() {
     const tab = event.target.closest('.tab-item[data-tab]');
     if (tab) setActiveTab(tab.dataset.tab);
   });
-  el.reviewBtn.addEventListener('click', openReview);
+  el.prevMonthBtn.addEventListener('click', () => shiftViewMonth(-1));
+  el.nextMonthBtn.addEventListener('click', () => shiftViewMonth(1));
 
   el.statusCard.addEventListener('click', (event) => {
-    if (event.target.closest('[data-action="open-settings"]')) openSettings();
+    if (event.target.closest('[data-action="open-review"]')) openReview();
   });
 
   for (const container of [el.waterMeters, el.electricMeters]) {
@@ -1908,6 +2044,7 @@ function registerServiceWorker() {
 function init() {
   window.__COUNTER_BUILD = BUILD;
   cacheElements();
+  viewMonthDate = currentMonthStart();
   if (DEMO) el.demoBanner.hidden = false;
   prefillDrafts();
   renderAll();

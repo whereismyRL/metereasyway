@@ -119,11 +119,11 @@ textarea:focus-visible {
   max-width: 720px;
   min-height: 100vh;
   margin: 0 auto;
-  padding: calc(12px + var(--safe-top)) 16px calc(142px + var(--safe-bottom));
+  padding: calc(12px + var(--safe-top)) 16px calc(86px + var(--safe-bottom));
 }
 
-body[data-tab="history"] .app {
-  padding-bottom: calc(86px + var(--safe-bottom));
+body[data-tab="settings"] .app {
+  padding-bottom: calc(142px + var(--safe-bottom));
 }
 
 .app-header {
@@ -196,9 +196,25 @@ h1 {
   transform: scale(0.96);
 }
 
+.icon-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.month-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
 .status-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin-bottom: 22px;
-  padding: 16px 18px;
+  padding: 14px 16px;
   background: linear-gradient(150deg, var(--accent-soft), var(--surface) 75%);
   border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
   border-radius: var(--radius);
@@ -233,6 +249,90 @@ h1 {
   border-radius: 10px;
   font-size: 12px;
   font-weight: 650;
+}
+
+.status-meters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.status-meter {
+  --meter-accent: var(--accent);
+  --meter-accent-soft: var(--accent-soft);
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  color: var(--meter-accent);
+  background: var(--meter-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--meter-accent) 30%, var(--line));
+  border-radius: 10px;
+}
+
+.status-meter-icon {
+  display: grid;
+  place-items: center;
+}
+
+.status-meter-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.status-meter.is-pending .status-meter-icon {
+  opacity: 0.55;
+}
+
+.status-meter-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  color: var(--surface);
+  background: var(--green);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+}
+
+.status-meter.is-pending .status-meter-badge {
+  color: var(--muted);
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+.status-meter-badge svg {
+  width: 9px;
+  height: 9px;
+}
+
+.status-send-btn {
+  display: grid;
+  place-items: center;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  color: var(--on-accent);
+  background: linear-gradient(180deg, var(--accent), var(--accent-strong));
+  border: 0;
+  border-radius: 13px;
+  box-shadow: 0 6px 16px rgba(15, 118, 110, 0.24);
+}
+
+.status-send-btn svg {
+  width: 21px;
+  height: 21px;
+}
+
+.status-send-btn:active {
+  transform: scale(0.96);
 }
 
 .progress-bar {
@@ -1132,7 +1232,7 @@ h1 {
 
 .app {
   max-width: 640px;
-  padding: calc(6px + var(--safe-top)) 12px calc(142px + var(--safe-bottom));
+  padding: calc(6px + var(--safe-top)) 12px calc(86px + var(--safe-bottom));
 }
 
 .app-header {
@@ -1283,33 +1383,39 @@ h1 {
     0 4px 12px rgba(16, 32, 29, 0.045);
 }
 
-.meter-row.is-cold-water {
+.meter-row.is-cold-water,
+.status-meter.is-cold-water {
   --meter-accent: #0284c7;
   --meter-accent-soft: #e0f2fe;
 }
 
-.meter-row.is-hot-water {
+.meter-row.is-hot-water,
+.status-meter.is-hot-water {
   --meter-accent: #dc2626;
   --meter-accent-soft: #fee2e2;
 }
 
-.meter-row.is-electricity {
+.meter-row.is-electricity,
+.status-meter.is-electricity {
   --meter-accent: #b45309;
   --meter-accent-soft: #fef3c7;
 }
 
 @media (prefers-color-scheme: dark) {
-  .meter-row.is-cold-water {
+  .meter-row.is-cold-water,
+  .status-meter.is-cold-water {
     --meter-accent: #7dd3fc;
     --meter-accent-soft: #0c2a3a;
   }
 
-  .meter-row.is-hot-water {
+  .meter-row.is-hot-water,
+  .status-meter.is-hot-water {
     --meter-accent: #fca5a5;
     --meter-accent-soft: #3a1616;
   }
 
-  .meter-row.is-electricity {
+  .meter-row.is-electricity,
+  .status-meter.is-electricity {
     --meter-accent: #fcd34d;
     --meter-accent-soft: #3a2a0a;
   }
@@ -1544,6 +1650,24 @@ h1 {
 
 .meter-row-meta.is-invalid {
   color: var(--red);
+}
+
+.meter-row.is-historical .prev-input,
+.meter-row.is-historical .water-input,
+.meter-row.is-historical .elec-input {
+  opacity: 1;
+  -webkit-text-fill-color: currentColor;
+  cursor: default;
+  pointer-events: none;
+}
+
+.meter-row.is-historical .water-input,
+.meter-row.is-historical .elec-input {
+  color: var(--text);
+}
+
+.meter-row.is-historical .prev-input {
+  color: var(--muted);
 }
 
 .bottom-bar {

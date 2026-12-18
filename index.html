@@ -31,6 +31,18 @@
             <p id="headerSubtitle" class="subtitle">Загрузка…</p>
           </div>
         </div>
+        <div id="monthNav" class="month-nav">
+          <button id="prevMonthBtn" class="icon-button" type="button" aria-label="Предыдущий месяц">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m15 6-6 6 6 6" />
+            </svg>
+          </button>
+          <button id="nextMonthBtn" class="icon-button" type="button" aria-label="Следующий месяц">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          </button>
+        </div>
       </header>
 
       <div id="demoBanner" class="demo-banner" hidden>
@@ -175,9 +187,6 @@
       </main>
 
       <div class="bottom-dock">
-        <div id="readingsBar" class="bottom-bar">
-          <button id="reviewBtn" class="primary-button" type="button">Проверить и отправить</button>
-        </div>
         <div id="settingsBar" class="bottom-bar" hidden>
           <button id="saveSettingsBtn" class="primary-button" type="submit" form="settingsForm">Сохранить</button>
         </div>
