@@ -31,14 +31,6 @@
             <p id="headerSubtitle" class="subtitle">Загрузка…</p>
           </div>
         </div>
-        <button id="settingsBtn" class="icon-button" type="button" aria-label="Настройки">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 7h9M15 7h5M4 12h3M10 12h10M4 17h11M17 17h3" />
-            <circle cx="13" cy="7" r="1.6" fill="currentColor" stroke="none" />
-            <circle cx="8" cy="12" r="1.6" fill="currentColor" stroke="none" />
-            <circle cx="15" cy="17" r="1.6" fill="currentColor" stroke="none" />
-          </svg>
-        </button>
       </header>
 
       <div id="demoBanner" class="demo-banner" hidden>
@@ -47,38 +39,173 @@
       </div>
 
       <main id="main">
-        <section id="statusCard" class="status-card" aria-live="polite"></section>
+        <div id="readingsView" class="tab-view">
+          <section id="statusCard" class="status-card" aria-live="polite"></section>
 
-        <section class="meter-section">
+          <section class="meter-section">
+            <div class="section-heading">
+              <h2>Вода</h2>
+              <span id="waterHint" class="hint"></span>
+            </div>
+            <div id="waterMeters" class="meter-list"></div>
+          </section>
+
+          <section class="meter-section">
+            <div class="section-heading">
+              <h2>Электроэнергия</h2>
+              <span id="electricHint" class="hint"></span>
+            </div>
+            <div id="electricMeters" class="meter-list"></div>
+          </section>
+
+          <p class="privacy-note">
+            Данные хранятся только на этом устройстве. Сервера нет.
+          </p>
+        </div>
+
+        <div id="historyView" class="tab-view" hidden>
+          <section class="history-section">
+            <div class="section-heading">
+              <h2>История</h2>
+            </div>
+            <div id="historyList" class="history-list"></div>
+          </section>
+
+          <p class="privacy-note">
+            Данные хранятся только на этом устройстве. Сервера нет.
+          </p>
+        </div>
+
+        <div id="settingsView" class="tab-view" hidden>
           <div class="section-heading">
-            <h2>Вода</h2>
-            <span id="waterHint" class="hint"></span>
+            <h2>Настройки</h2>
           </div>
-          <div id="waterMeters" class="meter-list"></div>
-        </section>
+          <form id="settingsForm" class="settings-content" novalidate>
+            <section class="settings-section">
+              <h3>Квартира и письмо</h3>
+              <label class="field">
+                <span>Квартира</span>
+                <input id="setApartment" type="text" inputmode="numeric" placeholder="123" autocomplete="off" />
+              </label>
+              <label class="field">
+                <span>ФИО (для подписи)</span>
+                <input id="setName" type="text" placeholder="Иванов Иван" autocomplete="name" />
+              </label>
+              <label class="field">
+                <span>Email ТСЖ</span>
+                <input id="setTszhEmail" type="email" placeholder="tszh@example.ru" autocomplete="email" />
+              </label>
+              <label class="field">
+                <span>Тема письма</span>
+                <input id="setEmailSubject" type="text" />
+              </label>
+              <label class="field">
+                <span>Заголовок письма</span>
+                <textarea id="setEmailHeader" rows="2"></textarea>
+              </label>
+              <label class="field">
+                <span>Подпись</span>
+                <textarea id="setEmailFooter" rows="2"></textarea>
+              </label>
+              <p class="hint">
+                Подстановки: <code>{month}</code>, <code>{date}</code>, <code>{apartment}</code>,
+                <code>{name}</code>. Строки с показаниями воды добавляются автоматически.
+              </p>
+            </section>
 
-        <section class="meter-section">
-          <div class="section-heading">
-            <h2>Электроэнергия</h2>
-            <span id="electricHint" class="hint"></span>
-          </div>
-          <div id="electricMeters" class="meter-list"></div>
-        </section>
+            <section class="settings-section">
+              <h3>Электроэнергия</h3>
+              <label class="field">
+                <span>Лицевой счёт</span>
+                <input id="setPeAccount" type="text" inputmode="numeric" placeholder="10–11 цифр" autocomplete="off" />
+              </label>
+              <button id="peLookupBtn" class="secondary-button" type="button">Проверить счёт</button>
+              <div id="peLookupResult" class="lookup-result" hidden></div>
+              <p class="hint">
+                Это тот же публичный способ, что и форма на сайте. Проверка ничего не отправляет.
+              </p>
+            </section>
 
-        <section class="history-section">
-          <div class="section-heading">
-            <h2>История</h2>
-          </div>
-          <div id="historyList" class="history-list"></div>
-        </section>
+            <section class="settings-section">
+              <h3>Счётчики</h3>
+              <p class="hint">
+                Для воды указывайте количество чёрных цифр (обычно 5). Для электроэнергии — целую
+                часть показания. «Предыдущее» можно ввести вручную или получить из формы
+                Пермэнергосбыта.
+              </p>
+              <div id="meterSettings" class="meter-settings"></div>
+            </section>
 
-        <p class="privacy-note">
-          Данные хранятся только на этом устройстве. Сервера нет.
-        </p>
+            <section class="settings-section">
+              <h3>Установка на iPhone</h3>
+              <p class="hint">
+                Откройте сайт в Safari → «Поделиться» → «На экран "Домой"». После этого приложение
+                будет запускаться как обычное, без App Store и подписи.
+              </p>
+              <button id="installBtn" class="secondary-button" type="button" hidden>Установить приложение</button>
+            </section>
+
+            <section class="settings-section">
+              <h3>Напоминание</h3>
+              <p class="hint">
+                Ежемесячное событие 23-го числа в 09:00. Файл откроется в Календаре —
+                добавьте его один раз, и iPhone будет напоминать сам.
+              </p>
+              <button id="reminderBtn" class="secondary-button" type="button">Добавить в календарь</button>
+            </section>
+
+            <section class="settings-section">
+              <h3>Данные</h3>
+              <div class="button-row">
+                <button id="exportBtn" class="secondary-button" type="button">Скачать JSON</button>
+                <label class="secondary-button file-button">
+                  Импорт JSON
+                  <input id="importInput" type="file" accept="application/json,.json" hidden />
+                </label>
+              </div>
+              <button id="resetBtn" class="danger-button" type="button">Сбросить все данные</button>
+              <p class="hint">
+                Регулярно делайте экспорт: Safari может очистить данные сайта при нехватке места.
+              </p>
+            </section>
+
+            <p id="settingsVersion" class="version-note"></p>
+          </form>
+        </div>
       </main>
 
-      <div class="bottom-bar">
-        <button id="reviewBtn" class="primary-button" type="button">Проверить и отправить</button>
+      <div class="bottom-dock">
+        <div id="readingsBar" class="bottom-bar">
+          <button id="reviewBtn" class="primary-button" type="button">Проверить и отправить</button>
+        </div>
+        <div id="settingsBar" class="bottom-bar" hidden>
+          <button id="saveSettingsBtn" class="primary-button" type="submit" form="settingsForm">Сохранить</button>
+        </div>
+        <nav id="tabBar" class="tab-bar" aria-label="Разделы">
+          <button class="tab-item is-active" type="button" data-tab="readings" aria-current="page">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 7h14M5 12h14M5 17h9" />
+            </svg>
+            <span>Показания</span>
+          </button>
+          <button class="tab-item" type="button" data-tab="history">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7" />
+              <path d="M3 4v5h5" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+            <span>История</span>
+          </button>
+          <button class="tab-item" type="button" data-tab="settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 7h9M15 7h5M4 12h3M10 12h10M4 17h11M17 17h3" />
+              <circle cx="13" cy="7" r="1.6" fill="currentColor" stroke="none" />
+              <circle cx="8" cy="12" r="1.6" fill="currentColor" stroke="none" />
+              <circle cx="15" cy="17" r="1.6" fill="currentColor" stroke="none" />
+            </svg>
+            <span>Настройки</span>
+          </button>
+        </nav>
       </div>
     </div>
 
@@ -97,113 +224,20 @@
       </div>
     </div>
 
-    <div id="settingsModal" class="modal" hidden>
-      <div class="modal-backdrop" data-close="settings"></div>
-      <div class="modal-sheet settings-sheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-        <header class="sheet-header">
-          <h2 id="settingsTitle">Настройки</h2>
-          <button class="icon-button" type="button" data-close="settings" aria-label="Закрыть">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-              <path d="m6 6 12 12M18 6 6 18" />
-            </svg>
-          </button>
+    <div id="waterPickerModal" class="modal" hidden>
+      <div class="modal-backdrop" data-close="water-picker"></div>
+      <div class="modal-sheet picker-sheet" role="dialog" aria-modal="true" aria-labelledby="waterPickerTitle">
+        <header class="picker-toolbar">
+          <button id="waterPickerCancel" class="picker-toolbar-btn picker-toolbar-cancel" type="button">Отмена</button>
+          <h2 id="waterPickerTitle">Показание</h2>
+          <button id="waterPickerDone" class="picker-toolbar-btn picker-toolbar-done" type="button">Готово</button>
         </header>
-
-        <form id="settingsForm" class="sheet-content settings-content" novalidate>
-          <section class="settings-section">
-            <h3>Квартира и письмо</h3>
-            <label class="field">
-              <span>Квартира</span>
-              <input id="setApartment" type="text" inputmode="numeric" placeholder="123" autocomplete="off" />
-            </label>
-            <label class="field">
-              <span>ФИО (для подписи)</span>
-              <input id="setName" type="text" placeholder="Иванов Иван" autocomplete="name" />
-            </label>
-            <label class="field">
-              <span>Email ТСЖ</span>
-              <input id="setTszhEmail" type="email" placeholder="tszh@example.ru" autocomplete="email" />
-            </label>
-            <label class="field">
-              <span>Тема письма</span>
-              <input id="setEmailSubject" type="text" />
-            </label>
-            <label class="field">
-              <span>Заголовок письма</span>
-              <textarea id="setEmailHeader" rows="2"></textarea>
-            </label>
-            <label class="field">
-              <span>Подпись</span>
-              <textarea id="setEmailFooter" rows="2"></textarea>
-            </label>
-            <p class="hint">
-              Подстановки: <code>{month}</code>, <code>{date}</code>, <code>{apartment}</code>,
-              <code>{name}</code>. Строки с показаниями воды добавляются автоматически.
-            </p>
-          </section>
-
-          <section class="settings-section">
-            <h3>Электроэнергия</h3>
-            <label class="field">
-              <span>Лицевой счёт</span>
-              <input id="setPeAccount" type="text" inputmode="numeric" placeholder="10–11 цифр" autocomplete="off" />
-            </label>
-            <button id="peLookupBtn" class="secondary-button" type="button">Проверить счёт</button>
-            <div id="peLookupResult" class="lookup-result" hidden></div>
-            <p class="hint">
-              Это тот же публичный способ, что и форма на сайте. Проверка ничего не отправляет.
-            </p>
-          </section>
-
-          <section class="settings-section">
-            <h3>Счётчики</h3>
-            <p class="hint">
-              Для воды указывайте количество чёрных цифр (обычно 5). Для электроэнергии — целую
-              часть показания. «Предыдущее» можно ввести вручную или получить из формы
-              Пермэнергосбыта.
-            </p>
-            <div id="meterSettings" class="meter-settings"></div>
-          </section>
-
-          <section class="settings-section">
-            <h3>Установка на iPhone</h3>
-            <p class="hint">
-              Откройте сайт в Safari → «Поделиться» → «На экран "Домой"». После этого приложение
-              будет запускаться как обычное, без App Store и подписи.
-            </p>
-            <button id="installBtn" class="secondary-button" type="button" hidden>Установить приложение</button>
-          </section>
-
-          <section class="settings-section">
-            <h3>Напоминание</h3>
-            <p class="hint">
-              Ежемесячное событие 23-го числа в 09:00. Файл откроется в Календаре —
-              добавьте его один раз, и iPhone будет напоминать сам.
-            </p>
-            <button id="reminderBtn" class="secondary-button" type="button">Добавить в календарь</button>
-          </section>
-
-          <section class="settings-section">
-            <h3>Данные</h3>
-            <div class="button-row">
-              <button id="exportBtn" class="secondary-button" type="button">Скачать JSON</button>
-              <label class="secondary-button file-button">
-                Импорт JSON
-                <input id="importInput" type="file" accept="application/json,.json" hidden />
-              </label>
-            </div>
-            <button id="resetBtn" class="danger-button" type="button">Сбросить все данные</button>
-            <p class="hint">
-              Регулярно делайте экспорт: Safari может очистить данные сайта при нехватке места.
-            </p>
-          </section>
-
-          <p id="settingsVersion" class="version-note"></p>
-        </form>
-
-        <footer class="sheet-footer">
-          <button id="saveSettingsBtn" class="primary-button" type="submit" form="settingsForm">Сохранить</button>
-        </footer>
+        <div class="picker-body">
+          <div class="picker-wheel-wrap">
+            <div class="picker-wheel-highlight" aria-hidden="true"></div>
+            <div id="waterPickerWheel" class="picker-wheel" role="listbox" aria-label="Текущее показание воды" tabindex="0"></div>
+          </div>
+        </div>
       </div>
     </div>
 

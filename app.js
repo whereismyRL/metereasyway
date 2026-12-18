@@ -46,7 +46,7 @@ const ICONS = {
   bath: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16v3a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5v-3Z"/><path d="M7 12V6a2 2 0 0 1 4 0"/><path d="M8 20l-1 1.5M16 20l1 1.5"/><path d="M8 8h5"/></svg>`,
 };
 
-const BUILD = '1.0.0+2026-12-18.3';
+const BUILD = '1.0.0+2026-12-18.7';
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const DEMO_KEY = 'counter.demo.state.v1';
 const STATE_KEY = DEMO ? DEMO_KEY : STORAGE_KEY;
@@ -93,6 +93,9 @@ let reviewState = null;
 let toastTimer = null;
 let deferredInstallPrompt = null;
 let swRefreshing = false;
+let waterPickerState = null;
+let waterWheelRaf = null;
+const WATER_WHEEL_ITEM_HEIGHT = 40;
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (character) => {
@@ -114,7 +117,12 @@ function icon(name) {
 function cacheElements() {
   el.headerSubtitle = document.getElementById('headerSubtitle');
   el.demoBanner = document.getElementById('demoBanner');
-  el.settingsBtn = document.getElementById('settingsBtn');
+  el.readingsView = document.getElementById('readingsView');
+  el.historyView = document.getElementById('historyView');
+  el.settingsView = document.getElementById('settingsView');
+  el.readingsBar = document.getElementById('readingsBar');
+  el.settingsBar = document.getElementById('settingsBar');
+  el.tabBar = document.getElementById('tabBar');
   el.statusCard = document.getElementById('statusCard');
   el.waterMeters = document.getElementById('waterMeters');
   el.electricMeters = document.getElementById('electricMeters');
@@ -125,7 +133,11 @@ function cacheElements() {
   el.toast = document.getElementById('toast');
   el.reviewModal = document.getElementById('reviewModal');
   el.reviewContent = document.getElementById('reviewContent');
-  el.settingsModal = document.getElementById('settingsModal');
+  el.waterPickerModal = document.getElementById('waterPickerModal');
+  el.waterPickerTitle = document.getElementById('waterPickerTitle');
+  el.waterPickerWheel = document.getElementById('waterPickerWheel');
+  el.waterPickerCancel = document.getElementById('waterPickerCancel');
+  el.waterPickerDone = document.getElementById('waterPickerDone');
   el.settingsForm = document.getElementById('settingsForm');
   el.settingsVersion = document.getElementById('settingsVersion');
   el.setApartment = document.getElementById('setApartment');
@@ -168,7 +180,7 @@ function showToast(message, type = 'info', duration = 4000) {
 }
 
 function updateBodyLock() {
-  const locked = !el.reviewModal.hidden || !el.settingsModal.hidden;
+  const locked = !el.reviewModal.hidden || !el.waterPickerModal.hidden;
   document.body.classList.toggle('modal-open', locked);
 }
 
@@ -248,10 +260,37 @@ function monthTitle(date) {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
-function meterMonthCaptions(now = new Date()) {
+function monthStart(date) {
+  return new Date(date.getFullYear(), date.getMonth(), 1);
+}
+
+function addMonths(date, delta) {
+  return new Date(date.getFullYear(), date.getMonth() + delta, 1);
+}
+
+function latestSubmissionMonthForMeter(meter) {
+  if (meter.lastValue == null) return null;
+  const target = Number(meter.lastValue);
+  for (const submission of state.submissions || []) {
+    if (!submission?.values || !Object.prototype.hasOwnProperty.call(submission.values, meter.id)) continue;
+    const submitted = Number(submission.values[meter.id]);
+    if (!Number.isFinite(submitted) || Math.abs(submitted - target) > 1e-9) continue;
+    const date = new Date(submission.at);
+    if (Number.isNaN(date.getTime())) continue;
+    return monthStart(date);
+  }
+  return null;
+}
+
+function meterMonthCaptions(meter, now = new Date()) {
+  const currentMonth = monthStart(now);
+  const previousMonth = latestSubmissionMonthForMeter(meter) || addMonths(currentMonth, -1);
+  const currentPeriod = previousMonth.getTime() === currentMonth.getTime()
+    ? addMonths(currentMonth, 1)
+    : currentMonth;
   return {
-    previous: monthTitle(new Date(now.getFullYear(), now.getMonth() - 1, 1)),
-    current: monthTitle(now),
+    previous: monthTitle(previousMonth),
+    current: monthTitle(currentPeriod),
   };
 }
 
@@ -292,11 +331,8 @@ function currentControlHtml(meter) {
   const current = meter.draft ? formatReading(meter, meter.draft) : '';
   const label = escapeHtml(meter.label);
   if (isWater && meter.lastValue != null) {
-    const { values, selected } = waterOptionValues(meter);
-    const options = values
-      .map((value) => `<option value="${escapeHtml(value)}"${value === selected ? ' selected' : ''}>${escapeHtml(value)}</option>`)
-      .join('');
-    return `<span class="water-select-wrap"><select class="water-select" data-role="input" aria-label="Текущее показание: ${label}">${options}</select></span>`;
+    const selected = meter.draft ? formatReading(meter, meter.draft) : formatReading(meter, meter.lastValue);
+    return `<span class="water-select-wrap"><button class="water-select" type="button" data-role="input" data-picker="water" data-value="${escapeHtml(selected)}" aria-label="Текущее показание: ${label}. Нажмите, чтобы выбрать из барабана">${escapeHtml(selected)}</button></span>`;
   }
   const className = isWater ? 'water-input' : 'elec-input';
   return `<input class="${className}" data-role="input" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="${escapeHtml(current)}" placeholder="—" aria-label="Текущее показание: ${label}">`;
@@ -308,20 +344,28 @@ function refreshCurrentControl(card, meter) {
   container.innerHTML = currentControlHtml(meter);
 }
 
-function createMeterCard(meter) {
+function createMeterCard(meter, { inRoom = false } = {}) {
   const isWater = meter.group === 'water';
   const digits = Number(meter.digits) || 5;
   const prev = meter.lastValue == null ? '' : formatReading(meter, meter.lastValue);
-  const months = meterMonthCaptions();
-  const room = meterRoom(meter);
+  const months = meterMonthCaptions(meter);
+  const room = inRoom ? null : meterRoom(meter);
+  const displayLabel = inRoom
+    ? (String(meter.label || '').replace(/\s+(кухня|ванная)\s*$/i, '').trim() || meter.label)
+    : meter.label;
   const card = document.createElement('article');
   card.className = `meter-row ${meterToneClass(meter)}`;
   card.dataset.meterId = meter.id;
   card.innerHTML = `
-    <div class="meter-row-label">
-      <span class="meter-row-icon ${isWater ? 'water' : 'bolt'}">${icon(isWater ? 'water' : 'bolt')}</span>
-      <span class="meter-row-name">${escapeHtml(meter.label)}</span>
-      ${room ? `<span class="meter-row-room" aria-hidden="true">${icon(room)}</span>` : ''}
+    <div class="meter-row-head">
+      <div class="meter-row-label">
+        <span class="meter-row-icon ${isWater ? 'water' : 'bolt'}">${icon(isWater ? 'water' : 'bolt')}</span>
+        <span class="meter-row-name">${escapeHtml(displayLabel)}</span>
+      </div>
+      <div class="meter-row-side">
+        ${room ? `<span class="meter-row-room" aria-hidden="true">${icon(room)}</span>` : ''}
+        <div class="meter-row-meta" data-role="warning"></div>
+      </div>
     </div>
     <div class="meter-row-values">
       <div class="meter-field">
@@ -333,9 +377,44 @@ function createMeterCard(meter) {
         <span class="meter-field-caption">${escapeHtml(months.current)}</span>
         <span class="meter-row-current" data-role="current-control">${currentControlHtml(meter)}</span>
       </div>
-      <div class="meter-row-meta" data-role="warning"></div>
     </div>
   `;
+  return card;
+}
+
+function groupWaterMeters(meters) {
+  const groups = [];
+  const byRoom = new Map();
+  for (const meter of meters) {
+    const room = meterRoom(meter);
+    if (!room) {
+      groups.push({ room: null, meters: [meter] });
+      continue;
+    }
+    if (!byRoom.has(room)) {
+      const group = { room, meters: [] };
+      byRoom.set(room, group);
+      groups.push(group);
+    }
+    byRoom.get(room).meters.push(meter);
+  }
+  return groups;
+}
+
+function createWaterRoomCard(room, meters) {
+  const card = document.createElement('article');
+  card.className = 'water-room-card';
+  card.dataset.room = room;
+  const title = room === 'kitchen' ? 'Кухня' : 'Ванная';
+  card.innerHTML = `
+    <div class="water-room-head">
+      <span class="water-room-icon" aria-hidden="true">${icon(room)}</span>
+      <span class="water-room-title">${escapeHtml(title)}</span>
+    </div>
+    <div class="water-room-rows"></div>
+  `;
+  const rows = card.querySelector('.water-room-rows');
+  for (const meter of meters) rows.appendChild(createMeterCard(meter, { inRoom: true }));
   return card;
 }
 
@@ -349,7 +428,17 @@ function renderMeters() {
       container.innerHTML = '<div class="empty">Нет включённых счётчиков. Включите их в настройках.</div>';
       continue;
     }
-    for (const meter of meters) container.appendChild(createMeterCard(meter));
+    if (group === 'water') {
+      for (const roomGroup of groupWaterMeters(meters)) {
+        if (roomGroup.room) {
+          container.appendChild(createWaterRoomCard(roomGroup.room, roomGroup.meters));
+        } else {
+          for (const meter of roomGroup.meters) container.appendChild(createMeterCard(meter));
+        }
+      }
+    } else {
+      for (const meter of meters) container.appendChild(createMeterCard(meter));
+    }
   }
   for (const meter of enabledMeters(state)) updateCardVisuals(meter.id);
   updateHints();
@@ -377,13 +466,10 @@ function updateCardVisuals(id) {
   const input = card.querySelector('[data-role="input"]');
   const draftValue = meter.draft ? formatReading(meter, meter.draft) : '';
   if (input) {
-    if (input.tagName === 'SELECT') {
-      const hasOption = [...input.options].some((option) => option.value === draftValue);
-      if (!hasOption) {
-        refreshCurrentControl(card, meter);
-      } else if (input.value !== draftValue) {
-        input.value = draftValue;
-      }
+    if (input.tagName === 'BUTTON') {
+      const text = draftValue || '—';
+      if (input.textContent !== text) input.textContent = text;
+      if (input.dataset.value !== draftValue) input.dataset.value = draftValue;
     } else if (document.activeElement !== input && input.value !== draftValue) {
       input.value = draftValue;
     }
@@ -410,9 +496,7 @@ function updateCardVisuals(id) {
     return;
   }
   if (result.delta === 0) {
-    card.classList.add('is-warning');
     warning.textContent = '';
-    warning.classList.add('is-warning');
     return;
   }
   if (result.warning) {
@@ -424,6 +508,7 @@ function updateCardVisuals(id) {
   if (result.delta == null) {
     card.classList.add('is-ok');
     warning.textContent = '';
+    warning.classList.add('is-ok');
     return;
   }
   card.classList.add('is-ok');
@@ -501,7 +586,7 @@ function handleMeterChange(event) {
   if (!meter) return;
   const digits = formatReading(meter, input.value);
   delete input.dataset.smartSelect;
-  if (input.tagName !== 'SELECT' && input.value !== digits) input.value = digits;
+  if (input.tagName !== 'BUTTON' && input.value !== digits) input.value = digits;
   if (meter.draft !== digits) {
     meter.draft = digits;
     meter.draftAt = digits ? new Date().toISOString() : null;
@@ -552,6 +637,105 @@ function handleReadingClick(event) {
     /* ignore */
   }
   delete input.dataset.smartSelect;
+}
+
+function updateWaterWheelStyles(index) {
+  if (!el.waterPickerWheel) return;
+  const options = el.waterPickerWheel.querySelectorAll('.picker-option');
+  options.forEach((option, optionIndex) => {
+    const distance = Math.abs(optionIndex - index);
+    option.classList.toggle('is-active', distance === 0);
+    option.setAttribute('aria-selected', distance === 0 ? 'true' : 'false');
+    option.style.opacity = distance === 0 ? '1' : distance === 1 ? '0.62' : distance === 2 ? '0.34' : '0.18';
+  });
+}
+
+function waterWheelIndexFromScroll() {
+  if (!waterPickerState) return 0;
+  const max = waterPickerState.values.length - 1;
+  return Math.max(0, Math.min(max, Math.round(el.waterPickerWheel.scrollTop / WATER_WHEEL_ITEM_HEIGHT)));
+}
+
+function scrollWaterWheelTo(index, smooth = false) {
+  if (!waterPickerState) return;
+  const max = waterPickerState.values.length - 1;
+  const target = Math.max(0, Math.min(max, index));
+  waterPickerState.index = target;
+  updateWaterWheelStyles(target);
+  el.waterPickerWheel.scrollTo({
+    top: target * WATER_WHEEL_ITEM_HEIGHT,
+    behavior: smooth ? 'smooth' : 'auto',
+  });
+}
+
+function handleWaterWheelScroll() {
+  if (!waterPickerState || waterWheelRaf) return;
+  waterWheelRaf = requestAnimationFrame(() => {
+    waterWheelRaf = null;
+    if (!waterPickerState) return;
+    waterPickerState.index = waterWheelIndexFromScroll();
+    updateWaterWheelStyles(waterPickerState.index);
+  });
+}
+
+function openWaterPicker(meter) {
+  if (!meter || meter.group !== 'water' || meter.lastValue == null) return;
+  const { values } = waterOptionValues(meter);
+  const selected = meter.draft ? formatReading(meter, meter.draft) : formatReading(meter, meter.lastValue);
+  let index = values.indexOf(selected);
+  if (index < 0) index = 0;
+  waterPickerState = { meterId: meter.id, values, index };
+  el.waterPickerTitle.textContent = meter.label;
+  el.waterPickerModal.dataset.tone = meterToneClass(meter);
+  el.waterPickerWheel.innerHTML = values
+    .map((value, optionIndex) => `<div class="picker-option" role="option" data-index="${optionIndex}" aria-selected="false">${escapeHtml(value)}</div>`)
+    .join('');
+  openModal(el.waterPickerModal);
+  requestAnimationFrame(() => {
+    if (!waterPickerState) return;
+    el.waterPickerWheel.scrollTop = index * WATER_WHEEL_ITEM_HEIGHT;
+    updateWaterWheelStyles(index);
+    try {
+      el.waterPickerWheel.focus({ preventScroll: true });
+    } catch {
+      /* ignore */
+    }
+  });
+}
+
+function closeWaterPicker({ commit = false } = {}) {
+  if (!waterPickerState) {
+    el.waterPickerModal.hidden = true;
+    updateBodyLock();
+    return;
+  }
+  const picker = waterPickerState;
+  if (commit) {
+    const index = waterWheelIndexFromScroll();
+    const value = picker.values[index];
+    const meter = getMeter(state, picker.meterId);
+    if (meter && value != null && meter.draft !== value) {
+      meter.draft = formatReading(meter, value);
+      meter.draftAt = new Date().toISOString();
+      saveStateSafe();
+      updateCardValidation(meter.id);
+    }
+  }
+  if (waterWheelRaf) {
+    cancelAnimationFrame(waterWheelRaf);
+    waterWheelRaf = null;
+  }
+  waterPickerState = null;
+  el.waterPickerModal.hidden = true;
+  updateBodyLock();
+}
+
+function handleMeterClick(event) {
+  const trigger = event.target.closest('[data-picker="water"]');
+  if (!trigger) return;
+  const card = trigger.closest('[data-meter-id]');
+  const meter = getMeter(state, card?.dataset.meterId);
+  if (meter) openWaterPicker(meter);
 }
 
 function renderStatus() {
@@ -613,7 +797,7 @@ function renderHistory() {
     el.historyList.innerHTML = '<div class="empty">Пока нет отправок.</div>';
     return;
   }
-  const items = state.submissions.slice(0, 5).map((submission) => {
+  const items = state.submissions.map((submission) => {
     const values = historyValuesText(submission);
     const isWater = submission.type === 'water';
     const title = isWater ? 'Письмо в ТСЖ' : 'Пермэнергосбыт';
@@ -678,11 +862,6 @@ function closeReview() {
   updateBodyLock();
 }
 
-function closeSettings() {
-  el.settingsModal.hidden = true;
-  updateBodyLock();
-}
-
 function openReview() {
   if (!el.reviewModal.hidden) return;
   const derived = deriveReview();
@@ -699,7 +878,6 @@ function openReview() {
     waterEmailOpened: false,
     waterConfirmed: null,
   };
-  closeSettings();
   openModal(el.reviewModal);
   renderReview();
   if (reviewState.peAccount && derived.electricReady) {
@@ -1228,9 +1406,7 @@ async function copyPeValues() {
   }
 }
 
-function openSettings() {
-  if (!el.settingsModal.hidden) return;
-  closeReview();
+function fillSettingsForm() {
   el.setApartment.value = state.settings.apartment || '';
   el.setName.value = state.settings.name || '';
   el.setTszhEmail.value = state.settings.tszhEmail || '';
@@ -1241,7 +1417,30 @@ function openSettings() {
   el.settingsVersion.textContent = `Версия ${BUILD} · данные только на этом устройстве`;
   renderMeterSettings();
   renderPeLookupResult();
-  openModal(el.settingsModal);
+}
+
+function setActiveTab(tab) {
+  const next = ['readings', 'history', 'settings'].includes(tab) ? tab : 'readings';
+  document.body.dataset.tab = next;
+  el.readingsView.hidden = next !== 'readings';
+  el.historyView.hidden = next !== 'history';
+  el.settingsView.hidden = next !== 'settings';
+  el.readingsBar.hidden = next !== 'readings';
+  el.settingsBar.hidden = next !== 'settings';
+  el.tabBar.querySelectorAll('.tab-item[data-tab]').forEach((item) => {
+    const active = item.dataset.tab === next;
+    item.classList.toggle('is-active', active);
+    if (active) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
+  });
+  if (next === 'settings') fillSettingsForm();
+  if (next === 'history') renderHistory();
+  window.scrollTo(0, 0);
+}
+
+function openSettings() {
+  closeReview();
+  setActiveTab('settings');
 }
 
 function renderMeterSettings() {
@@ -1372,7 +1571,7 @@ function handleSettingsSubmit(event) {
       }
     }
     saveStateSafe();
-    closeSettings();
+    setActiveTab('readings');
     renderAll();
     showToast('Настройки сохранены');
   } catch (error) {
@@ -1601,7 +1800,10 @@ function bindEvents() {
     event.preventDefault();
   });
 
-  el.settingsBtn.addEventListener('click', openSettings);
+  el.tabBar.addEventListener('click', (event) => {
+    const tab = event.target.closest('.tab-item[data-tab]');
+    if (tab) setActiveTab(tab.dataset.tab);
+  });
   el.reviewBtn.addEventListener('click', openReview);
 
   el.statusCard.addEventListener('click', (event) => {
@@ -1614,23 +1816,45 @@ function bindEvents() {
     container.addEventListener('focusout', handleMeterChange);
     container.addEventListener('focusin', handleReadingFocus);
     container.addEventListener('click', handleReadingClick);
+    container.addEventListener('click', handleMeterClick);
   }
+
+  el.waterPickerCancel.addEventListener('click', () => closeWaterPicker());
+  el.waterPickerDone.addEventListener('click', () => closeWaterPicker({ commit: true }));
+  el.waterPickerWheel.addEventListener('scroll', handleWaterWheelScroll, { passive: true });
+  el.waterPickerWheel.addEventListener('click', (event) => {
+    const option = event.target.closest('.picker-option');
+    if (!option || !waterPickerState) return;
+    scrollWaterWheelTo(Number(option.dataset.index), true);
+  });
+  el.waterPickerWheel.addEventListener('keydown', (event) => {
+    if (!waterPickerState) return;
+    const max = waterPickerState.values.length - 1;
+    let index = waterPickerState.index;
+    if (event.key === 'ArrowUp') index -= 1;
+    else if (event.key === 'ArrowDown') index += 1;
+    else if (event.key === 'Home') index = 0;
+    else if (event.key === 'End') index = max;
+    else return;
+    event.preventDefault();
+    scrollWaterWheelTo(Math.max(0, Math.min(max, index)), true);
+  });
 
   el.reviewContent.addEventListener('click', handleReviewClick);
 
   document.querySelectorAll('[data-close]').forEach((node) => {
     node.addEventListener('click', () => {
+      if (node.dataset.close === 'water-picker') closeWaterPicker();
       if (node.dataset.close === 'review') closeReview();
-      if (node.dataset.close === 'settings') closeSettings();
     });
   });
 
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
-    if (!el.reviewModal.hidden) {
+    if (!el.waterPickerModal.hidden) {
+      closeWaterPicker();
+    } else if (!el.reviewModal.hidden) {
       closeReview();
-    } else if (!el.settingsModal.hidden) {
-      closeSettings();
     }
   });
 
@@ -1688,6 +1912,7 @@ function init() {
   prefillDrafts();
   renderAll();
   bindEvents();
+  setActiveTab('readings');
   registerServiceWorker();
   if (!state.settings.tszhEmail || !state.settings.peAccount) {
     setTimeout(() => {
