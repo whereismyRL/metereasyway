@@ -41,9 +41,12 @@ const ICONS = {
   copy: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>`,
   check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7"/></svg>`,
   alert: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.8 20h18.4L12 3Z"/><path d="M12 9v5"/><path d="M12 17.2v.1"/></svg>`,
+  arrow: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg>`,
+  kitchen: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10h14v5a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4v-5Z"/><path d="M3 10h18"/><path d="M3 13h2M19 13h2"/><path d="M9 7c-.6-.8.6-1.2 0-2M14 7c-.6-.8.6-1.2 0-2"/></svg>`,
+  bath: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16v3a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5v-3Z"/><path d="M7 12V6a2 2 0 0 1 4 0"/><path d="M8 20l-1 1.5M16 20l1 1.5"/><path d="M8 8h5"/></svg>`,
 };
 
-const BUILD = '1.0.0+2026-12-06.8';
+const BUILD = '1.0.0+2026-12-18.3';
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const DEMO_KEY = 'counter.demo.state.v1';
 const STATE_KEY = DEMO ? DEMO_KEY : STORAGE_KEY;
@@ -90,7 +93,6 @@ let reviewState = null;
 let toastTimer = null;
 let deferredInstallPrompt = null;
 let swRefreshing = false;
-let drumDrag = null;
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (character) => {
@@ -199,50 +201,137 @@ function isMeterUpdated(meter) {
   return true;
 }
 
-function prefillDrafts() {
-  const sentIds = new Set();
-  for (const submission of submissionsForMonth(state)) {
-    for (const meterId of Object.keys(submission.values || {})) sentIds.add(meterId);
+function syncDraftWithPrevious(meter, previousValueBefore) {
+  const oldPrev = previousValueBefore == null ? '' : formatReading(meter, previousValueBefore);
+  const newPrev = meter.lastValue == null ? '' : formatReading(meter, meter.lastValue);
+  const draftNorm = formatReading(meter, meter.draft);
+  const before = meter.draft;
+
+  if (!before || draftNorm === oldPrev) {
+    meter.draft = newPrev;
+    meter.draftAt = null;
+  } else if (draftNorm !== before) {
+    meter.draft = draftNorm;
   }
+  return meter.draft !== before;
+}
+
+function prefillDrafts() {
   let changed = false;
   for (const meter of enabledMeters(state)) {
-    if (sentIds.has(meter.id) || meter.draft || meter.lastValue == null) continue;
-    meter.draft = formatReading(meter, meter.lastValue);
-    meter.draftAt = null;
-    changed = true;
+    if (meter.lastValue != null) {
+      const previous = formatReading(meter, meter.lastValue);
+      const draftNorm = formatReading(meter, meter.draft);
+      if (!meter.draft || draftNorm === previous) {
+        if (meter.draft !== previous) {
+          meter.draft = previous;
+          changed = true;
+        }
+        if (meter.draftAt !== null) {
+          meter.draftAt = null;
+          changed = true;
+        }
+        continue;
+      }
+    }
+    const normalized = formatReading(meter, meter.draft);
+    if (normalized !== meter.draft) {
+      meter.draft = normalized;
+      changed = true;
+    }
   }
   if (changed) saveStateSafe();
+}
+
+function monthTitle(date) {
+  const value = new Intl.DateTimeFormat('ru-RU', { month: 'long' }).format(date);
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function meterMonthCaptions(now = new Date()) {
+  return {
+    previous: monthTitle(new Date(now.getFullYear(), now.getMonth() - 1, 1)),
+    current: monthTitle(now),
+  };
+}
+
+function meterToneClass(meter) {
+  if (meter.group !== 'water') return 'is-electricity';
+  const label = String(meter.label || '').toLowerCase();
+  const isHot = /гвс|горяч|hot/i.test(`${meter.id} ${label}`);
+  return isHot ? 'is-hot-water' : 'is-cold-water';
+}
+
+function meterRoom(meter) {
+  if (meter.group !== 'water') return null;
+  const label = String(meter.label || '').toLowerCase();
+  if (/кух|kitchen/.test(label)) return 'kitchen';
+  if (/ван|bath|душ/.test(label)) return 'bath';
+  if (/_1$/.test(meter.id)) return 'kitchen';
+  if (/_2$/.test(meter.id)) return 'bath';
+  return null;
+}
+
+function waterOptionValues(meter) {
+  const previous = Number(meter.lastValue);
+  const max = 10 ** (Number(meter.digits) || 5) - 1;
+  const start = Math.max(0, Math.min(max, Math.round(previous)));
+  const end = Math.min(max, start + 10);
+  const values = [];
+  for (let value = start; value <= end; value += 1) values.push(String(value));
+  const selected = meter.draft ? formatReading(meter, meter.draft) : String(start);
+  if (selected && !values.includes(selected)) {
+    values.push(selected);
+    values.sort((a, b) => Number(a) - Number(b));
+  }
+  return { values, selected };
+}
+
+function currentControlHtml(meter) {
+  const isWater = meter.group === 'water';
+  const current = meter.draft ? formatReading(meter, meter.draft) : '';
+  const label = escapeHtml(meter.label);
+  if (isWater && meter.lastValue != null) {
+    const { values, selected } = waterOptionValues(meter);
+    const options = values
+      .map((value) => `<option value="${escapeHtml(value)}"${value === selected ? ' selected' : ''}>${escapeHtml(value)}</option>`)
+      .join('');
+    return `<span class="water-select-wrap"><select class="water-select" data-role="input" aria-label="Текущее показание: ${label}">${options}</select></span>`;
+  }
+  const className = isWater ? 'water-input' : 'elec-input';
+  return `<input class="${className}" data-role="input" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="${escapeHtml(current)}" placeholder="—" aria-label="Текущее показание: ${label}">`;
+}
+
+function refreshCurrentControl(card, meter) {
+  const container = card.querySelector('[data-role="current-control"]');
+  if (!container) return;
+  container.innerHTML = currentControlHtml(meter);
 }
 
 function createMeterCard(meter) {
   const isWater = meter.group === 'water';
   const digits = Number(meter.digits) || 5;
   const prev = meter.lastValue == null ? '' : formatReading(meter, meter.lastValue);
-  const current = meter.draft || '';
-  const placeholder = '0'.repeat(Math.min(Math.max(digits, 3), 8));
-  const canDrum = isWater && meter.lastValue != null;
+  const months = meterMonthCaptions();
+  const room = meterRoom(meter);
   const card = document.createElement('article');
-  card.className = 'meter-row';
+  card.className = `meter-row ${meterToneClass(meter)}`;
   card.dataset.meterId = meter.id;
   card.innerHTML = `
-    <div class="meter-row-info">
-      <div class="meter-row-label">
-        <span class="meter-row-icon ${isWater ? 'water' : 'bolt'}">${icon(isWater ? 'water' : 'bolt')}</span>
-        <span class="meter-row-name">${escapeHtml(meter.label)}</span>
-      </div>
-      <div class="meter-row-prev">пред.
+    <div class="meter-row-label">
+      <span class="meter-row-icon ${isWater ? 'water' : 'bolt'}">${icon(isWater ? 'water' : 'bolt')}</span>
+      <span class="meter-row-name">${escapeHtml(meter.label)}</span>
+      ${room ? `<span class="meter-row-room" aria-hidden="true">${icon(room)}</span>` : ''}
+    </div>
+    <div class="meter-row-values">
+      <div class="meter-field">
+        <span class="meter-field-caption">${escapeHtml(months.previous)}</span>
         <input class="prev-input" data-role="prev" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="${escapeHtml(prev)}" maxlength="${digits}" placeholder="—" aria-label="Предыдущее показание: ${escapeHtml(meter.label)}">
       </div>
-    </div>
-    <div class="meter-row-control">
-      <div class="meter-row-input-row">
-        ${isWater
-          ? `<div class="drum${canDrum ? '' : ' drum-disabled'}" data-role="drum">
-               <span class="drum-arrows" aria-hidden="true">▲<br>▼</span>
-               <input class="drum-input" data-role="input" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="${escapeHtml(current)}" placeholder="${placeholder}"${canDrum ? ' readonly' : ''} aria-label="Текущее показание: ${escapeHtml(meter.label)}">
-             </div>`
-          : `<input class="elec-input" data-role="input" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="${escapeHtml(current)}" placeholder="${placeholder}" aria-label="Текущее показание: ${escapeHtml(meter.label)}">`}
-        <button class="clear-btn" type="button" data-action="clear" aria-label="Очистить текущее показание">×</button>
+      <span class="meter-row-arrow" aria-hidden="true">${icon('arrow')}</span>
+      <div class="meter-field">
+        <span class="meter-field-caption">${escapeHtml(months.current)}</span>
+        <span class="meter-row-current" data-role="current-control">${currentControlHtml(meter)}</span>
       </div>
       <div class="meter-row-meta" data-role="warning"></div>
     </div>
@@ -286,8 +375,18 @@ function updateCardVisuals(id) {
   if (!meter || !card) return;
 
   const input = card.querySelector('[data-role="input"]');
-  if (input && document.activeElement !== input && input.value !== (meter.draft || '')) {
-    input.value = meter.draft || '';
+  const draftValue = meter.draft ? formatReading(meter, meter.draft) : '';
+  if (input) {
+    if (input.tagName === 'SELECT') {
+      const hasOption = [...input.options].some((option) => option.value === draftValue);
+      if (!hasOption) {
+        refreshCurrentControl(card, meter);
+      } else if (input.value !== draftValue) {
+        input.value = draftValue;
+      }
+    } else if (document.activeElement !== input && input.value !== draftValue) {
+      input.value = draftValue;
+    }
   }
   const prevInput = card.querySelector('[data-role="prev"]');
   if (prevInput && document.activeElement !== prevInput) {
@@ -299,9 +398,7 @@ function updateCardVisuals(id) {
   warning.className = 'meter-row-meta';
 
   if (!String(meter.draft || '').length) {
-    warning.textContent = meter.lastValue == null
-      ? 'Введите предыдущее или новое'
-      : (meter.group === 'water' ? 'Свайп ↑↓ или нажмите' : 'Нажмите и введите');
+    warning.textContent = '';
     return;
   }
 
@@ -314,7 +411,7 @@ function updateCardVisuals(id) {
   }
   if (result.delta === 0) {
     card.classList.add('is-warning');
-    warning.textContent = meter.group === 'water' ? 'Свайп ↑↓, чтобы изменить' : 'Введите последние цифры';
+    warning.textContent = '';
     warning.classList.add('is-warning');
     return;
   }
@@ -326,8 +423,7 @@ function updateCardVisuals(id) {
   }
   if (result.delta == null) {
     card.classList.add('is-ok');
-    warning.textContent = 'введено';
-    warning.classList.add('is-ok');
+    warning.textContent = '';
     return;
   }
   card.classList.add('is-ok');
@@ -376,24 +472,11 @@ function handlePrevInput(event) {
 
   const digits = digitsOnly(prevInput.value);
   const previousBefore = meter.lastValue;
-  const draftBefore = meter.draft;
-  const oldFormatted = previousBefore == null ? '' : formatReading(meter, previousBefore);
   meter.lastValue = digits ? Number(digits) : null;
-
-  if (meter.lastValue == null) {
-    if (draftBefore === oldFormatted) meter.draft = '';
-  } else if (!draftBefore || draftBefore === oldFormatted) {
-    meter.draft = formatReading(meter, meter.lastValue);
-  }
+  syncDraftWithPrevious(meter, previousBefore);
 
   saveStateSafe();
-  const input = card.querySelector('[data-role="input"]');
-  if (input) {
-    if (meter.group === 'water') input.readOnly = meter.lastValue != null;
-    if (meter.draft && document.activeElement !== input) input.value = meter.draft;
-  }
-  const drum = card.querySelector('[data-role="drum"]');
-  if (drum) drum.classList.toggle('drum-disabled', meter.group === 'water' && meter.lastValue == null);
+  refreshCurrentControl(card, meter);
   updateCardVisuals(meter.id);
   updateHints();
   renderStatus();
@@ -416,15 +499,15 @@ function handleMeterChange(event) {
   const card = input.closest('[data-meter-id]');
   const meter = getMeter(state, card?.dataset.meterId);
   if (!meter) return;
-  const digits = digitsOnly(input.value);
+  const digits = formatReading(meter, input.value);
   delete input.dataset.smartSelect;
-  if (digits) {
-    input.value = formatReading(meter, digits);
-    if (meter.group === 'water') input.readOnly = meter.lastValue != null;
-  } else if (meter.group === 'water') {
-    input.readOnly = false;
+  if (input.tagName !== 'SELECT' && input.value !== digits) input.value = digits;
+  if (meter.draft !== digits) {
+    meter.draft = digits;
+    meter.draftAt = digits ? new Date().toISOString() : null;
+    saveStateSafe();
   }
-  updateCardVisuals(meter.id);
+  updateCardValidation(meter.id);
 }
 
 function handleReadingFocus(event) {
@@ -434,10 +517,6 @@ function handleReadingFocus(event) {
   const meter = getMeter(state, card?.dataset.meterId);
   if (!meter || meter.group !== 'electricity' || input.readOnly) return;
 
-  if (input.dataset.noPrefill === '1') {
-    delete input.dataset.noPrefill;
-    return;
-  }
   if (!input.value && meter.lastValue != null) {
     input.value = formatReading(meter, meter.lastValue);
     updateMeterDraft(meter.id, input.value);
@@ -473,104 +552,6 @@ function handleReadingClick(event) {
     /* ignore */
   }
   delete input.dataset.smartSelect;
-}
-
-function handleDrumDown(event) {
-  const input = event.target.closest('.drum-input');
-  if (!input || input.readOnly !== true) return;
-  const card = input.closest('[data-meter-id]');
-  const meter = getMeter(state, card?.dataset.meterId);
-  if (!meter || meter.group !== 'water' || meter.lastValue == null) return;
-  event.preventDefault();
-  try {
-    input.setPointerCapture(event.pointerId);
-  } catch {
-    /* ignore */
-  }
-  drumDrag = {
-    pointerId: event.pointerId,
-    input,
-    meterId: meter.id,
-    startY: event.clientY,
-    startValue: Number(meter.draft || meter.lastValue || 0),
-    moved: false,
-  };
-}
-
-function handleDrumMove(event) {
-  if (!drumDrag || event.pointerId !== drumDrag.pointerId) return;
-  const meter = getMeter(state, drumDrag.meterId);
-  if (!meter) return;
-  const dy = drumDrag.startY - event.clientY;
-  if (Math.abs(dy) > 4) drumDrag.moved = true;
-  const digits = Number(meter.digits) || 5;
-  const min = meter.lastValue == null ? 0 : Number(meter.lastValue);
-  const max = 10 ** digits - 1;
-  const value = Math.min(max, Math.max(min, drumDrag.startValue + Math.round(dy / 10)));
-  const formatted = String(value).padStart(digits, '0');
-  if (drumDrag.input.value === formatted) return;
-  drumDrag.input.value = formatted;
-  meter.draft = formatted;
-  meter.draftAt = new Date().toISOString();
-  updateCardVisuals(meter.id);
-  updateHints();
-  renderStatus();
-}
-
-function handleDrumUp(event) {
-  if (!drumDrag || event.pointerId !== drumDrag.pointerId) return;
-  const { input, meterId, moved } = drumDrag;
-  try {
-    input.releasePointerCapture(event.pointerId);
-  } catch {
-    /* ignore */
-  }
-  drumDrag = null;
-  if (!moved) {
-    input.readOnly = false;
-    input.focus();
-    input.select();
-    return;
-  }
-  const meter = getMeter(state, meterId);
-  if (meter) {
-    input.value = meter.draft ? formatReading(meter, meter.draft) : '';
-    saveStateSafe();
-    updateCardVisuals(meter.id);
-    updateHints();
-    renderStatus();
-  }
-}
-
-function handleDrumCancel(event) {
-  if (!drumDrag || event.pointerId !== drumDrag.pointerId) return;
-  try {
-    drumDrag.input.releasePointerCapture(event.pointerId);
-  } catch {
-    /* ignore */
-  }
-  drumDrag = null;
-}
-
-function handleClearDraft(event) {
-  const button = event.target.closest('[data-action="clear"]');
-  if (!button) return;
-  const card = button.closest('[data-meter-id]');
-  const meter = getMeter(state, card?.dataset.meterId);
-  if (!meter) return;
-  meter.draft = '';
-  meter.draftAt = null;
-  const input = card.querySelector('[data-role="input"]');
-  if (input) {
-    input.value = '';
-    input.readOnly = false;
-    if (meter.group === 'electricity') input.dataset.noPrefill = '1';
-    input.focus();
-  }
-  saveStateSafe();
-  updateCardVisuals(meter.id);
-  updateHints();
-  renderStatus();
 }
 
 function renderStatus() {
@@ -987,7 +968,7 @@ function confirmWaterSent() {
   const email = buildWaterEmail(state);
   for (const meter of waterMeters) {
     meter.lastValue = values[meter.id];
-    meter.draft = '';
+    meter.draft = formatReading(meter, meter.lastValue);
     meter.draftAt = null;
   }
   addSubmission(state, {
@@ -1083,7 +1064,11 @@ async function loadPeForm() {
     state.settings.peCheckedAt = new Date().toISOString();
     for (const meter of state.meters.filter((item) => item.group === 'electricity' && item.tariff)) {
       const row = form.tariffs.find((item) => item.tariff === meter.tariff);
-      if (row) meter.lastValue = row.previousValue;
+      if (row) {
+        const previousBefore = meter.lastValue;
+        meter.lastValue = row.previousValue;
+        syncDraftWithPrevious(meter, previousBefore);
+      }
     }
     saveStateSafe();
     renderMeters();
@@ -1103,7 +1088,7 @@ function applyPeSuccess(readings, status = 'verified') {
     const meter = state.meters.find((item) => item.group === 'electricity' && item.tariff === tariff);
     if (!meter) continue;
     meter.lastValue = Number(value);
-    meter.draft = '';
+    meter.draft = formatReading(meter, meter.lastValue);
     meter.draftAt = null;
     values[meter.id] = Number(value);
   }
@@ -1347,13 +1332,16 @@ function readSettingsForm() {
     if (!Number.isFinite(digits) || digits < 3 || digits > 8) throw new Error(`«${label}»: количество цифр должно быть 3–8`);
     if (!Number.isFinite(maxMonthly) || maxMonthly <= 0) throw new Error(`«${label}»: лимит расхода должен быть больше нуля`);
     const lastRaw = digitsOnly(field('lastValue').value);
+    const previousBefore = meter.lastValue;
     meter.label = label;
     meter.digits = Math.round(digits);
     meter.maxMonthly = maxMonthly;
     meter.enabled = field('enabled').checked;
     meter.lastValue = lastRaw ? Number(lastRaw) : null;
-    if (digitsOnly(meter.draft).length > meter.digits) {
-      meter.draft = digitsOnly(meter.draft).slice(0, meter.digits);
+    syncDraftWithPrevious(meter, previousBefore);
+    const normalizedDraft = formatReading(meter, meter.draft);
+    if (normalizedDraft.length > meter.digits) {
+      meter.draft = normalizedDraft.slice(0, meter.digits);
     }
   }
 
@@ -1414,7 +1402,9 @@ async function peLookup() {
     for (const meter of state.meters.filter((item) => item.group === 'electricity' && item.tariff)) {
       const row = form.tariffs.find((item) => item.tariff === meter.tariff);
       if (row) {
+        const previousBefore = meter.lastValue;
         meter.lastValue = row.previousValue;
+        syncDraftWithPrevious(meter, previousBefore);
         const input = el.meterSettings.querySelector(`details[data-meter-id="${meter.id}"] [data-field="lastValue"]`);
         if (input) input.value = String(row.previousValue);
       }
@@ -1560,10 +1550,6 @@ function resetAll() {
   window.location.reload();
 }
 
-function handleMeterClick(event) {
-  handleClearDraft(event);
-}
-
 function handleReviewClick(event) {
   const button = event.target.closest('[data-action]');
   if (!button) return;
@@ -1595,6 +1581,26 @@ function handleMeterInput(event) {
 }
 
 function bindEvents() {
+  const isEditable = (target) => target instanceof Element && Boolean(target.closest('input, textarea, select'));
+
+  document.addEventListener('selectstart', (event) => {
+    if (isEditable(event.target)) return;
+    event.preventDefault();
+  });
+  document.addEventListener('copy', (event) => {
+    if (isEditable(event.target)) return;
+    event.preventDefault();
+  });
+  document.addEventListener('contextmenu', (event) => {
+    if (isEditable(event.target)) return;
+    event.preventDefault();
+  });
+  document.addEventListener('gesturestart', (event) => event.preventDefault());
+  document.addEventListener('dblclick', (event) => {
+    if (isEditable(event.target)) return;
+    event.preventDefault();
+  });
+
   el.settingsBtn.addEventListener('click', openSettings);
   el.reviewBtn.addEventListener('click', openReview);
 
@@ -1605,14 +1611,10 @@ function bindEvents() {
   for (const container of [el.waterMeters, el.electricMeters]) {
     container.addEventListener('input', handleMeterInput);
     container.addEventListener('change', handleMeterChange);
+    container.addEventListener('focusout', handleMeterChange);
     container.addEventListener('focusin', handleReadingFocus);
     container.addEventListener('click', handleReadingClick);
-    container.addEventListener('click', handleMeterClick);
   }
-  el.waterMeters.addEventListener('pointerdown', handleDrumDown);
-  el.waterMeters.addEventListener('pointermove', handleDrumMove);
-  el.waterMeters.addEventListener('pointerup', handleDrumUp);
-  el.waterMeters.addEventListener('pointercancel', handleDrumCancel);
 
   el.reviewContent.addEventListener('click', handleReviewClick);
 
