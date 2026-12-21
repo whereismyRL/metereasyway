@@ -46,12 +46,12 @@ const ICONS = {
   kitchen: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10h14v5a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4v-5Z"/><path d="M3 10h18"/><path d="M3 13h2M19 13h2"/><path d="M9 7c-.6-.8.6-1.2 0-2M14 7c-.6-.8.6-1.2 0-2"/></svg>`,
   bath: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16v3a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5v-3Z"/><path d="M7 12V6a2 2 0 0 1 4 0"/><path d="M8 20l-1 1.5M16 20l1 1.5"/><path d="M8 8h5"/></svg>`,
   cross: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>`,
-  plane: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="m21 3-6.5 18-4-7.5L3 9.5 21 3Z"/></svg>`,
-  waterCard: `<svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><defs><linearGradient id="waterCardFill" x1="9" y1="5" x2="40" y2="43" gradientUnits="userSpaceOnUse"><stop stop-color="#5aa7ff"/><stop offset="0.55" stop-color="#38bdf8"/><stop offset="1" stop-color="#ff6b81"/></linearGradient></defs><path d="M24 4S8 20.5 8 31a16 16 0 0 0 32 0C40 20.5 24 4 24 4Z" fill="url(#waterCardFill)"/><path d="M15.5 31.5a9 9 0 0 0 7.5 8.5" stroke="rgba(255,255,255,.55)" stroke-width="2.2" stroke-linecap="round"/></svg>`,
-  boltCard: `<svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><defs><linearGradient id="boltCardFill" x1="14" y1="4" x2="35" y2="44" gradientUnits="userSpaceOnUse"><stop stop-color="#fde047"/><stop offset="1" stop-color="#f59e0b"/></linearGradient></defs><path d="M27 3 10 27h11l-2 18 19-25H27V3Z" fill="url(#boltCardFill)"/></svg>`,
+  plane: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="translate(10.38 12) rotate(20) scale(1.18) translate(-12 -12)"><path d="M21.5 2.5 2.5 10.5l8 3L21.5 2.5Z" fill="currentColor" opacity=".96"/><path d="M21.5 2.5 10.5 13.5 13.5 21.5 21.5 2.5Z" fill="currentColor" opacity=".58"/><path d="M10.5 13.5 21.5 2.5" stroke="rgba(29,78,216,.55)" stroke-width="1" stroke-linecap="round"/></g></svg>`,
+  waterCard: `<svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><defs><linearGradient id="waterCardStroke" x1="8" y1="6" x2="40" y2="42" gradientUnits="userSpaceOnUse"><stop stop-color="#60a5fa"/><stop offset="0.55" stop-color="#38bdf8"/><stop offset="1" stop-color="#fb7185"/></linearGradient></defs><path d="M24 4S8 20.5 8 31a16 16 0 0 0 32 0C40 20.5 24 4 24 4Z" fill="rgba(56,189,248,.10)" stroke="url(#waterCardStroke)" stroke-width="3" stroke-linejoin="round"/><path d="M15.5 31.5a9 9 0 0 0 7.5 8.5" stroke="rgba(255,255,255,.62)" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+  boltCard: `<svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><defs><linearGradient id="boltCardStroke" x1="12" y1="4" x2="37" y2="44" gradientUnits="userSpaceOnUse"><stop stop-color="#fde047"/><stop offset="0.55" stop-color="#fbbf24"/><stop offset="1" stop-color="#fb923c"/></linearGradient></defs><path d="M27 3 10 27h11l-2 18 19-25H27V3Z" fill="rgba(251,191,36,.10)" stroke="url(#boltCardStroke)" stroke-width="3" stroke-linejoin="round"/></svg>`,
 };
 
-const BUILD = '1.0.0+2026-12-21.6';
+const BUILD = '1.0.0+2026-12-21.9';
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const DEMO_KEY = 'counter.demo.state.v1';
 const STATE_KEY = DEMO ? DEMO_KEY : STORAGE_KEY;
@@ -247,7 +247,11 @@ function renderHeader() {
     el.monthTitle.textContent = 'Настройки';
     el.headerSubtitle.textContent = 'Квартира, счётчики и данные';
   } else {
-    el.monthTitle.textContent = `${monthTitle(viewMonthDate)} ${now.getDate()}`;
+    const titleDate = new Date(viewMonthDate.getFullYear(), viewMonthDate.getMonth(), now.getDate());
+    el.monthTitle.textContent = new Intl.DateTimeFormat('ru-RU', {
+      day: 'numeric',
+      month: 'long',
+    }).format(titleDate);
     if (!isViewingCurrentMonth()) {
       el.headerSubtitle.textContent = 'история';
     } else {
@@ -403,6 +407,26 @@ function meterToneClass(meter) {
   return isHot ? 'is-hot-water' : 'is-cold-water';
 }
 
+function isNightElectricity(meter) {
+  if (meter.group !== 'electricity') return false;
+  const tariff = String(meter.tariff || '').toUpperCase();
+  const label = String(meter.label || '').toLowerCase();
+  return tariff.includes('T2') || /ночь|ночн|night/.test(label);
+}
+
+function deltaDisplayInfo(delta) {
+  if (delta == null || delta === 0) {
+    return { text: '0', className: 'meter-delta is-zero delta-d1' };
+  }
+  const text = `${delta > 0 ? '+' : ''}${delta}`;
+  const digits = String(Math.abs(delta)).length;
+  const sizeClass = digits <= 1 ? 'delta-d1' : digits === 2 ? 'delta-d2' : digits === 3 ? 'delta-d3' : 'delta-d4';
+  return {
+    text,
+    className: `meter-delta ${sizeClass}${delta < 0 ? ' is-negative' : ''}`,
+  };
+}
+
 function meterRoom(meter) {
   if (meter.group !== 'water') return null;
   const label = String(meter.label || '').toLowerCase();
@@ -460,8 +484,8 @@ function meterRowTitle(meter) {
   if (meter.group === 'electricity') {
     const tariff = String(meter.tariff || '').toUpperCase();
     const label = String(meter.label || '').toLowerCase();
+    if (isNightElectricity(meter)) return 'Ночной';
     if (tariff.includes('T1') || /день|днев|day/.test(label)) return 'Дневной';
-    if (tariff.includes('T2') || /ночь|ночн|night/.test(label)) return 'Ночной';
     return meter.label;
   }
   return meter.label;
@@ -502,13 +526,15 @@ function createMeterCard(meter, { historical = false } = {}) {
   const currentControl = historical
     ? `<input class="${isWater ? 'water-input' : 'elec-input'}" data-role="input" type="text" value="${escapeHtml(context.currentValue == null ? '' : formatReading(meter, context.currentValue))}" placeholder="—" disabled tabindex="-1" aria-label="Текущее показание: ${escapeHtml(meter.label)}">`
     : currentControlHtml(meter);
-  let deltaText = '';
-  if (historical && context.currentValue != null && context.previousValue != null) {
-    const delta = context.currentValue - context.previousValue;
-    if (delta !== 0) deltaText = `${delta > 0 ? '+' : ''}${delta}`;
-  }
+  const delta = historical && context.currentValue != null && context.previousValue != null
+    ? context.currentValue - context.previousValue
+    : 0;
+  const deltaInfo = deltaDisplayInfo(historical ? delta : 0);
+  const periodClass = meter.group === 'electricity'
+    ? (isNightElectricity(meter) ? ' is-night' : ' is-day')
+    : '';
   const card = document.createElement('article');
-  card.className = `meter-row ${meterToneClass(meter)}${historical ? ' is-historical' : ''}`;
+  card.className = `meter-row ${meterToneClass(meter)}${periodClass}${historical ? ' is-historical' : ''}`;
   card.dataset.meterId = meter.id;
   card.innerHTML = `
     <div class="meter-row-info">
@@ -516,8 +542,13 @@ function createMeterCard(meter, { historical = false } = {}) {
       <div class="meter-prev-line">${escapeHtml(prevLine)}</div>
       <div class="meter-row-warning" data-role="warning"></div>
     </div>
-    <div class="meter-row-value" data-role="current-control">${currentControl}</div>
-    <div class="meter-delta" data-role="delta">${escapeHtml(deltaText)}</div>
+    <div class="meter-row-value">
+      <div class="meter-value-box">
+        <div class="meter-reading-area" data-role="current-control">${currentControl}</div>
+        <span class="meter-value-divider" aria-hidden="true"></span>
+        <span class="${deltaInfo.className}" data-role="delta">${escapeHtml(deltaInfo.text)}</span>
+      </div>
+    </div>
   `;
   return card;
 }
@@ -623,8 +654,9 @@ function updateCardVisuals(id) {
   warning.className = 'meter-row-warning';
   warning.textContent = '';
   if (deltaEl) {
-    deltaEl.className = 'meter-delta';
-    deltaEl.textContent = '';
+    const zero = deltaDisplayInfo(0);
+    deltaEl.className = zero.className;
+    deltaEl.textContent = zero.text;
   }
 
   if (!String(meter.draft || '').length) return;
@@ -640,9 +672,10 @@ function updateCardVisuals(id) {
   const delta = previousValue != null && result.value != null
     ? result.value - previousValue
     : result.delta;
-  if (delta != null && delta !== 0 && deltaEl) {
-    deltaEl.textContent = `${delta > 0 ? '+' : ''}${delta}`;
-    if (delta < 0) deltaEl.classList.add('is-negative');
+  if (deltaEl) {
+    const info = deltaDisplayInfo(delta);
+    deltaEl.className = info.className;
+    deltaEl.textContent = info.text;
   }
   if (result.delta === 0) {
     warning.textContent = '';
