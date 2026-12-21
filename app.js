@@ -51,7 +51,7 @@ const ICONS = {
   boltCard: `<svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><defs><linearGradient id="boltCardStroke" x1="12" y1="4" x2="37" y2="44" gradientUnits="userSpaceOnUse"><stop stop-color="#fde047"/><stop offset="0.55" stop-color="#fbbf24"/><stop offset="1" stop-color="#fb923c"/></linearGradient></defs><path d="M27 3 10 27h11l-2 18 19-25H27V3Z" fill="rgba(251,191,36,.10)" stroke="url(#boltCardStroke)" stroke-width="3" stroke-linejoin="round"/></svg>`,
 };
 
-const BUILD = '1.0.0+2026-12-21.9';
+const BUILD = '1.0.0+2026-12-21.10';
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const DEMO_KEY = 'counter.demo.state.v1';
 const STATE_KEY = DEMO ? DEMO_KEY : STORAGE_KEY;
@@ -590,10 +590,15 @@ function renderMeters() {
       container.innerHTML = '<div class="empty">Нет включённых счётчиков. Включите их в настройках.</div>';
       continue;
     }
-    container.appendChild(createMeterCardGroup(group, meters, { historical }));
+    const submitted = Boolean(latestSubmissionForMonthType(group, viewMonthDate));
+    const locked = historical || submitted;
+    container.appendChild(createMeterCardGroup(group, meters, { historical: locked }));
   }
   if (!historical) {
-    for (const meter of enabledMeters(state)) updateCardVisuals(meter.id);
+    for (const meter of enabledMeters(state)) {
+      const card = meterCard(meter.id);
+      if (card && !card.classList.contains('is-historical')) updateCardVisuals(meter.id);
+    }
   }
 }
 
