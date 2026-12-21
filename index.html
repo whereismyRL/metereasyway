@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <title>Показания</title>
     <meta name="description" content="Личный помощник для передачи показаний счётчиков воды и электроэнергии" />
-    <meta name="theme-color" content="#0f766e" />
+    <meta name="theme-color" content="#060b17" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <meta name="apple-mobile-web-app-title" content="Показания" />
     <link rel="manifest" href="./manifest.json" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
@@ -17,32 +17,20 @@
   <body>
     <div class="app">
       <header class="app-header">
-        <div class="brand">
-          <div class="brand-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4.5 18a7.5 7.5 0 0 1 15 0" />
-              <path d="M12 18 16 8.5" />
-              <circle cx="12" cy="18" r="1.6" fill="currentColor" stroke="none" />
-              <path d="M6.5 14.2 5.4 12.8M17.5 14.2l1.1-1.4M12 6.5V5" />
-            </svg>
-          </div>
-          <div>
-            <h1>Показания</h1>
-            <p id="headerSubtitle" class="subtitle">Загрузка…</p>
-          </div>
+        <button id="prevMonthBtn" class="month-nav-btn" type="button" aria-label="Предыдущий месяц">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m15 6-6 6 6 6" />
+          </svg>
+        </button>
+        <div class="month-title-wrap">
+          <h1 id="monthTitle" class="month-title">Загрузка…</h1>
+          <p id="headerSubtitle" class="month-subtitle">…</p>
         </div>
-        <div id="monthNav" class="month-nav">
-          <button id="prevMonthBtn" class="icon-button" type="button" aria-label="Предыдущий месяц">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="m15 6-6 6 6 6" />
-            </svg>
-          </button>
-          <button id="nextMonthBtn" class="icon-button" type="button" aria-label="Следующий месяц">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="m9 6 6 6-6 6" />
-            </svg>
-          </button>
-        </div>
+        <button id="nextMonthBtn" class="month-nav-btn" type="button" aria-label="Следующий месяц">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m9 6 6 6-6 6" />
+          </svg>
+        </button>
       </header>
 
       <div id="demoBanner" class="demo-banner" hidden>
@@ -53,24 +41,10 @@
       <main id="main">
         <div id="readingsView" class="tab-view">
           <section class="meter-section">
-            <div class="section-heading">
-              <div class="section-title">
-                <h2>Вода</h2>
-                <span id="waterDate" class="section-date" hidden></span>
-              </div>
-              <button id="waterSendBtn" class="section-send-btn is-unsent" type="button" aria-label="Отправить показания воды"></button>
-            </div>
             <div id="waterMeters" class="meter-list"></div>
           </section>
 
           <section class="meter-section">
-            <div class="section-heading">
-              <div class="section-title">
-                <h2>Электроэнергия</h2>
-                <span id="electricDate" class="section-date" hidden></span>
-              </div>
-              <button id="electricSendBtn" class="section-send-btn is-unsent" type="button" aria-label="Отправить показания электроэнергии"></button>
-            </div>
             <div id="electricMeters" class="meter-list"></div>
           </section>
 
@@ -81,9 +55,6 @@
 
         <div id="historyView" class="tab-view" hidden>
           <section class="history-section">
-            <div class="section-heading">
-              <h2>История</h2>
-            </div>
             <div id="historyList" class="history-list"></div>
           </section>
 
@@ -93,9 +64,6 @@
         </div>
 
         <div id="settingsView" class="tab-view" hidden>
-          <div class="section-heading">
-            <h2>Настройки</h2>
-          </div>
           <form id="settingsForm" class="settings-content" novalidate>
             <section class="settings-section">
               <h3>Квартира и письмо</h3>
@@ -196,25 +164,22 @@
         </div>
         <nav id="tabBar" class="tab-bar" aria-label="Разделы">
           <button class="tab-item is-active" type="button" data-tab="readings" aria-current="page">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M5 7h14M5 12h14M5 17h9" />
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 3 3 10.5V21h6.5v-6h5v6H21V10.5L12 3Z" />
             </svg>
-            <span>Показания</span>
+            <span>Главная</span>
           </button>
           <button class="tab-item" type="button" data-tab="history">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 12a9 9 0 1 0 3-6.7" />
-              <path d="M3 4v5h5" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
               <path d="M12 7v5l3 2" />
             </svg>
             <span>История</span>
           </button>
           <button class="tab-item" type="button" data-tab="settings">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 7h9M15 7h5M4 12h3M10 12h10M4 17h11M17 17h3" />
-              <circle cx="13" cy="7" r="1.6" fill="currentColor" stroke="none" />
-              <circle cx="8" cy="12" r="1.6" fill="currentColor" stroke="none" />
-              <circle cx="15" cy="17" r="1.6" fill="currentColor" stroke="none" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2.8a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.2a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.2a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.2a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.2a2 2 0 0 1-1-1.7v-.2a2 2 0 0 0-2-2H12Z" />
+              <circle cx="12" cy="12" r="3" />
             </svg>
             <span>Настройки</span>
           </button>
