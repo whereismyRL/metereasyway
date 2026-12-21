@@ -2,7 +2,7 @@
  * API Пермэнергосбыта и почтовые ссылки не кэшируем — только сеть.
  */
 
-const VERSION = 'counter-v31';
+const VERSION = 'counter-v32';
 const APP_CACHE = `${VERSION}-app`;
 
 const APP_SHELL = [
