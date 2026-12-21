@@ -52,20 +52,24 @@
 
       <main id="main">
         <div id="readingsView" class="tab-view">
-          <section id="statusCard" class="status-card" aria-live="polite"></section>
-
           <section class="meter-section">
             <div class="section-heading">
-              <h2>Вода</h2>
-              <span id="waterHint" class="hint"></span>
+              <div class="section-title">
+                <h2>Вода</h2>
+                <span id="waterDate" class="section-date" hidden></span>
+              </div>
+              <button id="waterSendBtn" class="section-send-btn is-unsent" type="button" aria-label="Отправить показания воды"></button>
             </div>
             <div id="waterMeters" class="meter-list"></div>
           </section>
 
           <section class="meter-section">
             <div class="section-heading">
-              <h2>Электроэнергия</h2>
-              <span id="electricHint" class="hint"></span>
+              <div class="section-title">
+                <h2>Электроэнергия</h2>
+                <span id="electricDate" class="section-date" hidden></span>
+              </div>
+              <button id="electricSendBtn" class="section-send-btn is-unsent" type="button" aria-label="Отправить показания электроэнергии"></button>
             </div>
             <div id="electricMeters" class="meter-list"></div>
           </section>

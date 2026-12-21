@@ -357,10 +357,17 @@ h1 {
 
 .section-heading {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 0 4px 9px;
+  padding: 0 2px 9px 4px;
+}
+
+.section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
 }
 
 .section-heading h2 {
@@ -370,6 +377,51 @@ h1 {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
+}
+
+.section-date {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.section-send-btn {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.section-send-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.section-send-btn.is-sent {
+  color: var(--green);
+  background: var(--green-soft);
+  border-color: color-mix(in srgb, var(--green) 28%, var(--line));
+}
+
+.section-send-btn.is-unsent {
+  color: var(--red);
+  background: var(--red-soft);
+  border-color: color-mix(in srgb, var(--red) 24%, var(--line));
+}
+
+.section-send-btn:active {
+  transform: scale(0.95);
+}
+
+.section-send-btn:disabled {
+  cursor: default;
 }
 
 .hint {
@@ -1008,7 +1060,9 @@ h1 {
   scroll-snap-align: center;
   cursor: pointer;
   user-select: none;
-  transition: opacity 0.12s linear;
+  backface-visibility: hidden;
+  transform-origin: center center;
+  will-change: transform, opacity;
 }
 
 /* Review */
@@ -1297,12 +1351,16 @@ h1 {
 }
 
 .section-heading {
-  padding: 0 4px 3px;
+  padding: 0 2px 5px 4px;
 }
 
 .section-heading h2 {
   font-size: 10px;
   letter-spacing: 0.06em;
+}
+
+.section-date {
+  font-size: 9.5px;
 }
 
 .section-heading .hint {
@@ -1513,6 +1571,14 @@ h1 {
   align-items: end;
   gap: 8px;
   min-width: 0;
+}
+
+.meter-row-values-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.meter-field-single {
+  width: 100%;
 }
 
 .meter-field {
