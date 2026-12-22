@@ -1,12 +1,12 @@
 /* Service worker: офлайн-оболочка приложения.
  * API Пермэнергосбыта и почтовые ссылки не кэшируем — только сеть.
- * Ассеты локального OCR с CDN кэшируем надолго в отдельном кэше.
+ * Ассеты локального OCR из ./ocr/ кэшируем надолго в отдельном кэше.
  */
 
-const VERSION = 'counter-v43';
+const VERSION = 'counter-v44';
 const APP_CACHE = `${VERSION}-app`;
-const OCR_CACHE = 'counter-ocr-v1';
-const OCR_CDN_HOSTS = new Set(['cdn.jsdelivr.net', 'tessdata.projectnaptha.com']);
+const OCR_CACHE = 'counter-ocr-v2';
+const OCR_PATH_PREFIX = new URL('./ocr/', self.location.href).pathname;
 
 const APP_SHELL = [
   './',
@@ -66,12 +66,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (OCR_CDN_HOSTS.has(url.hostname)) {
+  if (url.origin === self.location.origin && url.pathname.startsWith(OCR_PATH_PREFIX)) {
     event.respondWith(
-      caches.match(request, { ignoreVary: true }).then((cached) => {
+      caches.match(request).then((cached) => {
         if (cached) return cached;
         return fetch(request).then((response) => {
-          if (response && (response.ok || response.type === 'opaque')) {
+          if (response.ok) {
             const copy = response.clone();
             caches.open(OCR_CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
           }

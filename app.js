@@ -58,7 +58,7 @@ const ICONS = {
   boltCard: `<svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><defs><linearGradient id="boltCardStroke" x1="12" y1="4" x2="37" y2="44" gradientUnits="userSpaceOnUse"><stop stop-color="#fde047"/><stop offset="0.55" stop-color="#fbbf24"/><stop offset="1" stop-color="#fb923c"/></linearGradient></defs><path d="M27 3 10 27h11l-2 18 19-25H27V3Z" fill="rgba(251,191,36,.10)" stroke="url(#boltCardStroke)" stroke-width="3" stroke-linejoin="round"/></svg>`,
 };
 
-const BUILD = '1.0.0+2026-12-22.12';
+const BUILD = '1.0.0+2026-12-22.13';
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const DEMO_KEY = 'counter.demo.state.v1';
 const STATE_KEY = DEMO ? DEMO_KEY : STORAGE_KEY;
@@ -1110,9 +1110,12 @@ async function connectPhotoCamera(ps) {
         setPhotoMessage(text, 'info', true);
       }
     });
-  } catch {
+  } catch (error) {
     if (photoState !== ps || ps.stopped) return;
-    showPhotoScannerError(ps, 'Не удалось загрузить локальный OCR. Проверьте интернет при первом запуске.', true);
+    const message = error?.message === 'OCR_TIMEOUT'
+      ? 'Локальный OCR не запустился за 30 секунд. Нажмите «Попробовать снова».'
+      : 'Не удалось запустить локальный OCR. Нажмите «Попробовать снова».';
+    showPhotoScannerError(ps, message, true);
     return;
   }
   if (photoState !== ps || ps.stopped || ps.status !== 'starting') return;
