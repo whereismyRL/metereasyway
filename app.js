@@ -25,6 +25,7 @@ import {
   submitAndVerify,
   verifyReadings,
   peFormUrl,
+  normalizeProxyUrl,
 } from './lib/permenergosbyt.js';
 import {
   buildWaterEmail,
@@ -58,7 +59,7 @@ const ICONS = {
   boltCard: `<svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><defs><linearGradient id="boltCardStroke" x1="12" y1="4" x2="37" y2="44" gradientUnits="userSpaceOnUse"><stop stop-color="#fde047"/><stop offset="0.55" stop-color="#fbbf24"/><stop offset="1" stop-color="#fb923c"/></linearGradient></defs><path d="M27 3 10 27h11l-2 18 19-25H27V3Z" fill="rgba(251,191,36,.10)" stroke="url(#boltCardStroke)" stroke-width="3" stroke-linejoin="round"/></svg>`,
 };
 
-const APP_VERSION = 'v47';
+const APP_VERSION = 'v48';
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const DEMO_KEY = 'counter.demo.state.v1';
 const STATE_KEY = DEMO ? DEMO_KEY : STORAGE_KEY;
@@ -172,6 +173,7 @@ function cacheElements() {
   el.setEmailHeader = document.getElementById('setEmailHeader');
   el.setEmailFooter = document.getElementById('setEmailFooter');
   el.setPeAccount = document.getElementById('setPeAccount');
+  el.setPeProxyUrl = document.getElementById('setPeProxyUrl');
   el.peLookupBtn = document.getElementById('peLookupBtn');
   el.peLookupResult = document.getElementById('peLookupResult');
   el.meterSettings = document.getElementById('meterSettings');
@@ -1841,6 +1843,7 @@ async function loadPeForm() {
   if (!reviewState) return;
   const account = reviewState.peAccount || String(state.settings.peAccount || '').trim();
   if (!account) return;
+  const proxyUrl = state.settings.peProxyUrl || '';
   const rs = reviewState;
   rs.peLoading = true;
   rs.peLoadingLabel = 'Проверяю счёт…';
@@ -1849,7 +1852,7 @@ async function loadPeForm() {
   rs.peResult = null;
   renderReview();
   try {
-    const form = await peLookupFn(account);
+    const form = await peLookupFn(account, { proxyUrl });
     if (reviewState !== rs) return;
     rs.peForm = form;
     rs.peLoading = false;
@@ -1918,6 +1921,7 @@ async function sendPe() {
   }
   const account = reviewState.peAccount;
   const readings = derived.readings;
+  const proxyUrl = state.settings.peProxyUrl || '';
   const rs = reviewState;
   rs.peLoading = true;
   rs.peLoadingLabel = 'Отправляю показания…';
@@ -1933,6 +1937,7 @@ async function sendPe() {
 
   try {
     const result = await peSubmitFn(account, readings, {
+      proxyUrl,
       onProgress: (step) => {
         if (reviewState === rs) setPeProgress(steps[step] || 'Отправляю…');
       },
@@ -1975,7 +1980,7 @@ async function verifyPeAgain() {
   rs.peError = '';
   renderReview();
   try {
-    const result = await peVerifyFn(rs.peAccount, readings, { attempts: 4, initialDelayMs: 500, delayMs: 3000 });
+    const result = await peVerifyFn(rs.peAccount, readings, { attempts: 4, initialDelayMs: 500, delayMs: 3000, proxyUrl: state.settings.peProxyUrl || '' });
     if (result.verified) {
       applyPeSuccess(readings, 'verified');
       return;
@@ -2037,6 +2042,7 @@ function fillSettingsForm() {
   el.setEmailHeader.value = state.settings.emailHeader || '';
   el.setEmailFooter.value = state.settings.emailFooter || '';
   el.setPeAccount.value = state.settings.peAccount || '';
+  el.setPeProxyUrl.value = state.settings.peProxyUrl || '';
   el.settingsVersion.textContent = `Версия ${APP_VERSION} · данные только на этом устройстве`;
   renderMeterSettings();
   renderPeLookupResult();
@@ -2134,6 +2140,7 @@ function readSettingsForm() {
     emailHeader: el.setEmailHeader.value,
     emailFooter: el.setEmailFooter.value,
     peAccount: el.setPeAccount.value.replace(/\D/g, ''),
+    peProxyUrl: normalizeProxyUrl(el.setPeProxyUrl.value),
   };
 
   if (settings.tszhEmail && !isValidEmail(settings.tszhEmail)) {
@@ -2141,6 +2148,9 @@ function readSettingsForm() {
   }
   if (settings.peAccount && !/^\d{10,11}$/.test(settings.peAccount)) {
     throw new Error('Лицевой счёт должен состоять из 10–11 цифр');
+  }
+  if (el.setPeProxyUrl.value.trim() && !settings.peProxyUrl) {
+    throw new Error('URL прокси должен начинаться с https:// или http://');
   }
 
   const meters = state.meters.map((meter) => ({ ...meter }));
@@ -2210,13 +2220,19 @@ async function peLookup() {
     showToast('Введите лицевой счёт из 10–11 цифр', 'error');
     return;
   }
+  const proxyRaw = el.setPeProxyUrl.value.trim();
+  const proxyUrl = normalizeProxyUrl(proxyRaw);
+  if (proxyRaw && !proxyUrl) {
+    showToast('URL прокси должен начинаться с https:// или http://', 'error');
+    return;
+  }
   el.peLookupBtn.disabled = true;
   el.peLookupBtn.textContent = 'Проверяю…';
   el.peLookupResult.hidden = false;
   el.peLookupResult.className = 'lookup-result';
   el.peLookupResult.innerHTML = '<span class="spinner"></span> Запрашиваю форму на сайте…';
   try {
-    const form = await peLookupFn(account);
+    const form = await peLookupFn(account, { proxyUrl });
     state.settings.peAccount = account;
     state.settings.peAddress = form.address;
     state.settings.peMeterType = form.meterType;

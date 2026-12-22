@@ -103,10 +103,16 @@
                 <span>Лицевой счёт</span>
                 <input id="setPeAccount" type="text" inputmode="numeric" placeholder="10–11 цифр" autocomplete="off" />
               </label>
+              <label class="field">
+                <span>URL прокси (Cloudflare Worker)</span>
+                <input id="setPeProxyUrl" type="url" placeholder="https://counter-proxy.whereismyrl.workers.dev" autocomplete="off" spellcheck="false" />
+              </label>
               <button id="peLookupBtn" class="secondary-button" type="button">Проверить счёт</button>
               <div id="peLookupResult" class="lookup-result" hidden></div>
               <p class="hint">
                 Это тот же публичный способ, что и форма на сайте. Проверка ничего не отправляет.
+                Если сайт отвечает HTTP 403, укажите URL прокси — Cloudflare Worker из
+                <code>tools/pe-proxy-worker.js</code>.
               </p>
             </section>
 
