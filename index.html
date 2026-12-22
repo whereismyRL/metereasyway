@@ -49,7 +49,7 @@
           </section>
 
           <p class="privacy-note">
-            Данные хранятся только на этом устройстве. Сервера нет.
+            Данные хранятся только на этом устройстве. Распознавание фото идёт локально в браузере.
           </p>
         </div>
 
@@ -59,7 +59,7 @@
           </section>
 
           <p class="privacy-note">
-            Данные хранятся только на этом устройстве. Сервера нет.
+            Данные хранятся только на этом устройстве. Распознавание фото идёт локально в браузере.
           </p>
         </div>
 
@@ -107,6 +107,15 @@
               <div id="peLookupResult" class="lookup-result" hidden></div>
               <p class="hint">
                 Это тот же публичный способ, что и форма на сайте. Проверка ничего не отправляет.
+              </p>
+            </section>
+
+            <section class="settings-section">
+              <h3>Распознавание по фото</h3>
+              <p class="hint">
+                OCR работает локально на устройстве (Tesseract.js), фото никуда не отправляется.
+                При первом запуске OCR один раз загружает данные из интернета (~15 МБ), затем работает из кэша.
+                Кнопка с камерой есть у каждого редактируемого счётчика на главной.
               </p>
             </section>
 
@@ -215,6 +224,31 @@
             <div class="picker-wheel-highlight" aria-hidden="true"></div>
             <div id="waterPickerWheel" class="picker-wheel" role="listbox" aria-label="Текущее показание воды" tabindex="0"></div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="photoModal" class="modal" hidden>
+      <div class="modal-backdrop" data-close="photo"></div>
+      <div class="modal-sheet photo-sheet" role="dialog" aria-modal="true" aria-labelledby="photoTitle">
+        <header class="sheet-header">
+          <h2 id="photoTitle">Распознавание показаний</h2>
+          <button class="icon-button" type="button" data-close="photo" aria-label="Закрыть">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </header>
+        <div id="photoContent" class="sheet-content photo-content">
+          <div id="photoStage" class="camera-stage" hidden>
+            <video id="photoVideo" class="camera-video" playsinline muted autoplay></video>
+            <img id="photoSnapshot" class="camera-video" alt="Кадр счётчика" hidden />
+            <div id="photoGuide" class="camera-guide" aria-hidden="true"><span>Наведите на цифры</span></div>
+            <canvas id="photoCanvas" hidden></canvas>
+          </div>
+          <div id="photoMessage" class="notice info photo-status" hidden></div>
+          <div id="photoResult" class="photo-result" hidden></div>
+          <div id="photoActions" class="review-actions"></div>
         </div>
       </div>
     </div>

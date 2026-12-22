@@ -1,9 +1,12 @@
 /* Service worker: офлайн-оболочка приложения.
  * API Пермэнергосбыта и почтовые ссылки не кэшируем — только сеть.
+ * Ассеты локального OCR с CDN кэшируем надолго в отдельном кэше.
  */
 
-const VERSION = 'counter-v32';
+const VERSION = 'counter-v41';
 const APP_CACHE = `${VERSION}-app`;
+const OCR_CACHE = 'counter-ocr-v1';
+const OCR_CDN_HOSTS = new Set(['cdn.jsdelivr.net', 'tessdata.projectnaptha.com']);
 
 const APP_SHELL = [
   './',
@@ -14,6 +17,7 @@ const APP_SHELL = [
   './lib/state.js',
   './lib/permenergosbyt.js',
   './lib/email.js',
+  './lib/ocr.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-512-maskable.png',
@@ -35,7 +39,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== APP_CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== APP_CACHE && key !== OCR_CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
@@ -58,6 +62,22 @@ self.addEventListener('fetch', (event) => {
           const cached = await caches.match(request);
           return cached || caches.match('./index.html') || caches.match('./');
         })
+    );
+    return;
+  }
+
+  if (OCR_CDN_HOSTS.has(url.hostname)) {
+    event.respondWith(
+      caches.match(request, { ignoreVary: true }).then((cached) => {
+        if (cached) return cached;
+        return fetch(request).then((response) => {
+          if (response && (response.ok || response.type === 'opaque')) {
+            const copy = response.clone();
+            caches.open(OCR_CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+          }
+          return response;
+        });
+      })
     );
     return;
   }

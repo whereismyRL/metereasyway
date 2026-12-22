@@ -33,6 +33,12 @@ import {
   peClipboardText,
   isValidEmail,
 } from './lib/email.js';
+import {
+  warmUpOcr,
+  describeProgress,
+  makeOcrVariant,
+  recognizeOcrCanvas,
+} from './lib/ocr.js';
 
 const ICONS = {
   water: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3S6 9.2 6 14a6 6 0 0 0 12 0c0-4.8-6-11-6-11Z"/><path d="M9.5 14.5a2.6 2.6 0 0 0 2.5 2.5"/></svg>`,
@@ -47,11 +53,12 @@ const ICONS = {
   bath: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16v3a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5v-3Z"/><path d="M7 12V6a2 2 0 0 1 4 0"/><path d="M8 20l-1 1.5M16 20l1 1.5"/><path d="M8 8h5"/></svg>`,
   cross: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>`,
   plane: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="translate(10.38 12) rotate(20) scale(1.18) translate(-12 -12)"><path d="M21.5 2.5 2.5 10.5l8 3L21.5 2.5Z" fill="currentColor" opacity=".96"/><path d="M21.5 2.5 10.5 13.5 13.5 21.5 21.5 2.5Z" fill="currentColor" opacity=".58"/><path d="M10.5 13.5 21.5 2.5" stroke="rgba(29,78,216,.55)" stroke-width="1" stroke-linecap="round"/></g></svg>`,
+  camera: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3.2"/></svg>`,
   waterCard: `<svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><defs><linearGradient id="waterCardStroke" x1="8" y1="6" x2="40" y2="42" gradientUnits="userSpaceOnUse"><stop stop-color="#60a5fa"/><stop offset="0.55" stop-color="#38bdf8"/><stop offset="1" stop-color="#fb7185"/></linearGradient></defs><path d="M24 4S8 20.5 8 31a16 16 0 0 0 32 0C40 20.5 24 4 24 4Z" fill="rgba(56,189,248,.10)" stroke="url(#waterCardStroke)" stroke-width="3" stroke-linejoin="round"/><path d="M15.5 31.5a9 9 0 0 0 7.5 8.5" stroke="rgba(255,255,255,.62)" stroke-width="2.2" stroke-linecap="round"/></svg>`,
   boltCard: `<svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><defs><linearGradient id="boltCardStroke" x1="12" y1="4" x2="37" y2="44" gradientUnits="userSpaceOnUse"><stop stop-color="#fde047"/><stop offset="0.55" stop-color="#fbbf24"/><stop offset="1" stop-color="#fb923c"/></linearGradient></defs><path d="M27 3 10 27h11l-2 18 19-25H27V3Z" fill="rgba(251,191,36,.10)" stroke="url(#boltCardStroke)" stroke-width="3" stroke-linejoin="round"/></svg>`,
 };
 
-const BUILD = '1.0.0+2026-12-21.11';
+const BUILD = '1.0.0+2026-12-22.10';
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const DEMO_KEY = 'counter.demo.state.v1';
 const STATE_KEY = DEMO ? DEMO_KEY : STORAGE_KEY;
@@ -102,6 +109,7 @@ let waterPickerState = null;
 let waterWheelRaf = null;
 let activeTab = 'readings';
 let viewMonthDate = null;
+let photoState = null;
 const WATER_WHEEL_ITEM_HEIGHT = 40;
 
 function escapeHtml(value) {
@@ -144,6 +152,16 @@ function cacheElements() {
   el.waterPickerWheel = document.getElementById('waterPickerWheel');
   el.waterPickerCancel = document.getElementById('waterPickerCancel');
   el.waterPickerDone = document.getElementById('waterPickerDone');
+  el.photoModal = document.getElementById('photoModal');
+  el.photoContent = document.getElementById('photoContent');
+  el.photoStage = document.getElementById('photoStage');
+  el.photoVideo = document.getElementById('photoVideo');
+  el.photoSnapshot = document.getElementById('photoSnapshot');
+  el.photoGuide = document.getElementById('photoGuide');
+  el.photoCanvas = document.getElementById('photoCanvas');
+  el.photoMessage = document.getElementById('photoMessage');
+  el.photoResult = document.getElementById('photoResult');
+  el.photoActions = document.getElementById('photoActions');
   el.settingsForm = document.getElementById('settingsForm');
   el.settingsVersion = document.getElementById('settingsVersion');
   el.setApartment = document.getElementById('setApartment');
@@ -186,7 +204,7 @@ function showToast(message, type = 'info', duration = 4000) {
 }
 
 function updateBodyLock() {
-  const locked = !el.reviewModal.hidden || !el.waterPickerModal.hidden;
+  const locked = !el.reviewModal.hidden || !el.waterPickerModal.hidden || !el.photoModal.hidden;
   document.body.classList.toggle('modal-open', locked);
 }
 
@@ -533,12 +551,16 @@ function createMeterCard(meter, { historical = false } = {}) {
   const periodClass = meter.group === 'electricity'
     ? (isNightElectricity(meter) ? ' is-night' : ' is-day')
     : '';
+  const canPhoto = !historical;
   const card = document.createElement('article');
   card.className = `meter-row ${meterToneClass(meter)}${periodClass}${historical ? ' is-historical' : ''}`;
   card.dataset.meterId = meter.id;
   card.innerHTML = `
     <div class="meter-row-info">
-      <div class="meter-row-name">${escapeHtml(title)}</div>
+      <div class="meter-row-headline">
+        <div class="meter-row-name">${escapeHtml(title)}</div>
+        ${canPhoto ? `<button class="photo-btn" type="button" data-photo-meter="${escapeHtml(meter.id)}" aria-label="Распознать по фото: ${escapeHtml(meter.label)}">${icon('camera')}</button>` : ''}
+      </div>
       <div class="meter-prev-line">${escapeHtml(prevLine)}</div>
       <div class="meter-row-warning" data-role="warning"></div>
     </div>
@@ -919,6 +941,11 @@ function closeWaterPicker({ commit = false } = {}) {
 
 function handleMeterClick(event) {
   if (!isViewingCurrentMonth()) return;
+  const photoBtn = event.target.closest('[data-photo-meter]');
+  if (photoBtn) {
+    openPhotoScanner(photoBtn.dataset.photoMeter);
+    return;
+  }
   const sendBtn = event.target.closest('[data-send-type]');
   if (sendBtn) {
     openReview(sendBtn.dataset.sendType);
@@ -929,6 +956,420 @@ function handleMeterClick(event) {
   const card = trigger.closest('[data-meter-id]');
   const meter = getMeter(state, card?.dataset.meterId);
   if (meter) openWaterPicker(meter);
+}
+
+function setPhotoMessage(text, type = 'info', spinner = false) {
+  if (!text) {
+    el.photoMessage.hidden = true;
+    el.photoMessage.innerHTML = '';
+    return;
+  }
+  el.photoMessage.hidden = false;
+  el.photoMessage.className = `notice ${type} photo-status`;
+  el.photoMessage.innerHTML = `${spinner ? '<span class="spinner"></span> ' : ''}${escapeHtml(text)}`;
+}
+
+function resetPhotoView() {
+  el.photoStage.hidden = true;
+  el.photoStage.style.width = '';
+  el.photoStage.style.height = '';
+  el.photoVideo.hidden = false;
+  el.photoVideo.srcObject = null;
+  el.photoVideo.pause();
+  el.photoSnapshot.hidden = true;
+  el.photoSnapshot.removeAttribute('src');
+  el.photoGuide.hidden = false;
+  el.photoResult.hidden = true;
+  el.photoResult.innerHTML = '';
+  el.photoActions.innerHTML = '';
+  setPhotoMessage('');
+}
+
+function stopPhotoStream(ps) {
+  if (!ps) return;
+  if (ps.timer) {
+    clearTimeout(ps.timer);
+    ps.timer = null;
+  }
+  ps.stopped = true;
+  if (ps.stream) {
+    ps.stream.getTracks().forEach((track) => track.stop());
+    ps.stream = null;
+  }
+  if (el.photoVideo) {
+    el.photoVideo.pause();
+    el.photoVideo.srcObject = null;
+  }
+}
+
+function closePhotoModal() {
+  if (photoState) stopPhotoStream(photoState);
+  photoState = null;
+  resetPhotoView();
+  el.photoModal.hidden = true;
+  updateBodyLock();
+}
+
+function openPhotoScanner(meterId) {
+  const meter = getMeter(state, meterId);
+  if (!meter) return;
+  if (photoState) closePhotoModal();
+  if (!navigator.mediaDevices?.getUserMedia) {
+    photoState = { meterId: meter.id, status: 'error', stopped: true };
+    openModal(el.photoModal);
+    resetPhotoView();
+    el.photoStage.hidden = true;
+    setPhotoMessage('Камера недоступна в этом браузере. Введите показание вручную.', 'error');
+    el.photoActions.innerHTML = '<button class="secondary-button" type="button" data-photo-action="manual">Ввести вручную</button>';
+    return;
+  }
+  startPhotoScanner(meter);
+}
+
+function startPhotoScanner(meter) {
+  if (photoState) closePhotoModal();
+  const ps = {
+    meterId: meter.id,
+    status: 'starting',
+    stream: null,
+    timer: null,
+    stopped: false,
+    votes: new Map(),
+    framesWithText: 0,
+    frameAttempts: 0,
+    consecutiveErrors: 0,
+    result: null,
+    lastMessage: '',
+  };
+  photoState = ps;
+  openModal(el.photoModal);
+  resetPhotoView();
+  el.photoStage.hidden = false;
+  el.photoGuide.hidden = false;
+  el.photoVideo.hidden = false;
+  el.photoSnapshot.hidden = true;
+  setPhotoMessage('Запускаю камеру…', 'info', true);
+  el.photoActions.innerHTML = '<button class="secondary-button" type="button" data-photo-action="manual">Ввести вручную</button>';
+  connectPhotoCamera(ps);
+}
+
+function showPhotoScannerError(ps, message, canRetry = true) {
+  if (photoState !== ps) return;
+  stopPhotoStream(ps);
+  ps.status = 'error';
+  ps.error = message;
+  el.photoStage.hidden = true;
+  el.photoResult.hidden = true;
+  el.photoResult.innerHTML = '';
+  setPhotoMessage(message, 'error');
+  el.photoActions.innerHTML = `${canRetry ? '<button class="primary-button" type="button" data-photo-action="retry">Попробовать снова</button>' : ''}<button class="secondary-button" type="button" data-photo-action="manual">Ввести вручную</button>`;
+}
+
+async function connectPhotoCamera(ps) {
+  const meter = getMeter(state, ps.meterId);
+  if (!meter) return;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      },
+      audio: false,
+    });
+  } catch (error) {
+    if (photoState !== ps || ps.stopped) return;
+    const message = error?.name === 'NotAllowedError'
+      ? 'Нет доступа к камере — разрешите доступ в настройках Safari.'
+      : error?.name === 'NotFoundError'
+        ? 'Камера не найдена.'
+        : 'Не удалось запустить камеру.';
+    showPhotoScannerError(ps, message, false);
+    return;
+  }
+  if (photoState !== ps || ps.stopped) {
+    stream.getTracks().forEach((track) => track.stop());
+    return;
+  }
+  ps.stream = stream;
+  el.photoVideo.srcObject = stream;
+  el.photoGuide.hidden = false;
+  fitCameraStage();
+  el.photoVideo.play().catch(() => {});
+  if (photoState !== ps || ps.stopped) return;
+  fitCameraStage();
+  setPhotoMessage('Загружаю локальный OCR…', 'info', true);
+  try {
+    await warmUpOcr((message) => {
+      if (photoState !== ps) return;
+      const text = describeProgress(message);
+      if (text && text !== ps.lastMessage) {
+        ps.lastMessage = text;
+        setPhotoMessage(text, 'info', true);
+      }
+    });
+  } catch {
+    if (photoState !== ps || ps.stopped) return;
+    showPhotoScannerError(ps, 'Не удалось загрузить локальный OCR. Проверьте интернет при первом запуске.', true);
+    return;
+  }
+  if (photoState !== ps || ps.stopped || ps.status !== 'starting') return;
+  ps.status = 'scanning';
+  setPhotoMessage('Наведите камеру на табло счётчика', 'info', true);
+  el.photoActions.innerHTML = '<button class="secondary-button" type="button" data-photo-action="stop">Остановить</button><button class="secondary-button" type="button" data-photo-action="manual">Ввести вручную</button>';
+  schedulePhotoFrame(ps);
+}
+
+function fitCameraStage() {
+  const video = el.photoVideo;
+  const width = video.videoWidth;
+  const height = video.videoHeight;
+  if (!width || !height || el.photoStage.hidden) return;
+  const style = getComputedStyle(el.photoContent);
+  const paddingLeft = parseFloat(style.paddingLeft) || 0;
+  const paddingRight = parseFloat(style.paddingRight) || 0;
+  const maxWidth = Math.max(160, el.photoContent.clientWidth - paddingLeft - paddingRight);
+  const maxHeight = Math.max(160, Math.min(window.innerHeight * 0.46, 420));
+  const scale = Math.min(maxWidth / width, maxHeight / height);
+  el.photoStage.style.width = `${Math.max(1, Math.round(width * scale))}px`;
+  el.photoStage.style.height = `${Math.max(1, Math.round(height * scale))}px`;
+}
+
+function capturePhotoCrop() {
+  const video = el.photoVideo;
+  const width = video.videoWidth;
+  const height = video.videoHeight;
+  if (!width || !height) return null;
+  const sx = width * 0.08;
+  const sy = height * 0.32;
+  const sw = width * 0.84;
+  const sh = height * 0.36;
+  const targetWidth = Math.max(640, Math.min(900, Math.round(sw * 1.2)));
+  const scale = targetWidth / sw;
+  const canvas = el.photoCanvas;
+  canvas.width = Math.max(1, Math.round(sw * scale));
+  canvas.height = Math.max(1, Math.round(sh * scale));
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) return null;
+  context.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+function capturePhotoSnapshot() {
+  const video = el.photoVideo;
+  if (!video.videoWidth) return;
+  const scale = Math.min(1, 600 / Math.max(video.videoWidth, video.videoHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  context.drawImage(video, 0, 0, canvas.width, canvas.height);
+  el.photoSnapshot.src = canvas.toDataURL('image/jpeg', 0.8);
+  el.photoSnapshot.hidden = false;
+  el.photoVideo.hidden = true;
+  el.photoGuide.hidden = true;
+}
+
+function schedulePhotoFrame(ps) {
+  if (photoState !== ps || ps.stopped || ps.status !== 'scanning') return;
+  ps.timer = setTimeout(() => {
+    scanPhotoFrame(ps);
+  }, 120);
+}
+
+async function scanPhotoFrame(ps) {
+  ps.timer = null;
+  if (photoState !== ps || ps.stopped || ps.status !== 'scanning') return;
+  const meter = getMeter(state, ps.meterId);
+  if (!meter) return;
+  const video = el.photoVideo;
+  if (!video || video.readyState < 2 || !video.videoWidth) {
+    schedulePhotoFrame(ps);
+    return;
+  }
+  ps.frameAttempts += 1;
+  const crop = capturePhotoCrop();
+  if (!crop) {
+    schedulePhotoFrame(ps);
+    return;
+  }
+  try {
+    const gray = makeOcrVariant(crop, 'gray');
+    let result = await recognizeOcrCanvas(gray, meter);
+    if (photoState !== ps || ps.stopped) return;
+    if (!result.candidates.length) {
+      const threshold = makeOcrVariant(crop, 'threshold');
+      result = await recognizeOcrCanvas(threshold, meter);
+      if (photoState !== ps || ps.stopped) return;
+    }
+    ps.consecutiveErrors = 0;
+    processPhotoFrameResult(ps, meter, result);
+  } catch (error) {
+    if (photoState !== ps || ps.stopped) return;
+    console.warn('OCR frame failed', error);
+    ps.consecutiveErrors += 1;
+    if (ps.consecutiveErrors >= 3) {
+      showPhotoScannerError(ps, 'Не удалось распознать кадр. Попробуйте ещё раз или введите вручную.', true);
+      return;
+    }
+  }
+  if (photoState === ps && ps.status === 'scanning') schedulePhotoFrame(ps);
+}
+
+function buildPhotoResult(sorted, total, manualStop = false) {
+  const best = sorted[0];
+  const topCount = best.topCount || 0;
+  const avgConf = topCount ? best.topConfSum / topCount : 0;
+  const agreement = total ? topCount / total : 0;
+  let confidence = Math.max(0, Math.min(0.99, avgConf * (0.45 + 0.55 * agreement)));
+  if (manualStop && topCount < 3) confidence *= 0.8;
+  const alternatives = sorted.slice(1, 4).map((item) => {
+    const itemAgreement = total ? item.count / total : 0;
+    const itemConf = Math.min(0.99, (item.confSum / item.count) * (0.45 + 0.55 * itemAgreement));
+    return { reading: item.value, confidence: itemConf };
+  });
+  return {
+    reading: best.value,
+    confidence,
+    alternatives,
+    note: `Совпадений: ${topCount} из ${total}`,
+  };
+}
+
+function renderPhotoResult(result, meter) {
+  const confidence = Math.round(result.confidence * 100);
+  const lowClass = result.confidence < 0.6 ? ' is-low' : '';
+  const alternatives = result.alternatives?.length
+    ? `<div class="photo-alts"><span>Другие варианты:</span>${result.alternatives
+        .map((alt, index) => `<button class="photo-alt-btn" type="button" data-photo-alt="${index}">${escapeHtml(alt.reading)} <small>${Math.round(alt.confidence * 100)}%</small></button>`)
+        .join('')}</div>`
+    : '';
+  el.photoResult.hidden = false;
+  el.photoResult.innerHTML = `
+    <div class="photo-meter-label">${escapeHtml(meterRowTitle(meter))}${meterRowTitle(meter) !== meter.label ? ` · ${escapeHtml(meter.label)}` : ''}</div>
+    <div class="photo-reading">${escapeHtml(result.reading)}</div>
+    <div class="photo-confidence${lowClass}">Уверенность: ${confidence}%</div>
+    ${result.note ? `<p class="hint photo-note">${escapeHtml(result.note)}</p>` : ''}
+    ${alternatives}
+  `;
+}
+
+function sortedPhotoVotes(ps) {
+  return [...ps.votes.values()].sort((a, b) => {
+    if (b.topCount !== a.topCount) return b.topCount - a.topCount;
+    if (b.count !== a.count) return b.count - a.count;
+    const confDiff = (b.confSum / b.count) - (a.confSum / a.count);
+    if (confDiff !== 0) return confDiff;
+    const scoreDiff = (b.scoreSum / b.count) - (a.scoreSum / a.count);
+    if (scoreDiff !== 0) return scoreDiff;
+    return Number(a.value) - Number(b.value);
+  });
+}
+
+function processPhotoFrameResult(ps, meter, result) {
+  if (photoState !== ps || ps.status !== 'scanning') return;
+  const candidates = result.candidates || [];
+  if (!candidates.length) {
+    if (ps.lastMessage !== 'Ищу цифры… Держите табло в рамке') {
+      ps.lastMessage = 'Ищу цифры… Держите табло в рамке';
+      setPhotoMessage(ps.lastMessage, 'info', true);
+    }
+    return;
+  }
+  const confidence = Math.max(0, Math.min(1, (Number(result.confidence) || 0) / 100));
+  candidates.slice(0, 3).forEach((candidate, index) => {
+    const weight = index === 0 ? 1 : index === 1 ? 0.45 : 0.25;
+    const value = candidate.value;
+    const entry = ps.votes.get(value) || { value, count: 0, topCount: 0, confSum: 0, topConfSum: 0, scoreSum: 0 };
+    entry.count += weight;
+    entry.confSum += confidence * weight;
+    entry.scoreSum += (Number(candidate.score) || 0) * weight;
+    if (index === 0) {
+      entry.topCount += 1;
+      entry.topConfSum += confidence;
+    }
+    ps.votes.set(value, entry);
+  });
+  ps.framesWithText += 1;
+  const sorted = sortedPhotoVotes(ps);
+  const best = sorted[0];
+  const agreement = best.topCount / ps.framesWithText;
+  if (best.topCount >= 3 && agreement >= 0.6) {
+    finishPhotoScan(ps, meter, sorted, ps.framesWithText);
+    return;
+  }
+  const message = `Читаю: ${best.value}${best.topCount > 1 ? ` · совпадений ${best.topCount}/${ps.framesWithText}` : ''}`;
+  if (message !== ps.lastMessage) {
+    ps.lastMessage = message;
+    setPhotoMessage(message, 'info', true);
+  }
+}
+
+function finishPhotoScan(ps, meter, sorted, total, { manualStop = false } = {}) {
+  if (photoState !== ps) return;
+  ps.status = 'result';
+  capturePhotoSnapshot();
+  stopPhotoStream(ps);
+  const result = buildPhotoResult(sorted, total, manualStop);
+  ps.result = result;
+  setPhotoMessage('');
+  renderPhotoResult(result, meter);
+  el.photoActions.innerHTML = '<button class="primary-button" type="button" data-photo-action="apply">Применить</button><button class="secondary-button" type="button" data-photo-action="continue">Продолжить сканирование</button><button class="secondary-button" type="button" data-photo-action="manual">Ввести вручную</button>';
+}
+
+function handlePhotoModalClick(event) {
+  if (!photoState) return;
+  const altBtn = event.target.closest('[data-photo-alt]');
+  if (altBtn && photoState.status === 'result') {
+    const index = Number(altBtn.dataset.photoAlt);
+    const alt = photoState.result?.alternatives?.[index];
+    if (alt) {
+      const previous = {
+        reading: photoState.result.reading,
+        confidence: photoState.result.confidence,
+      };
+      photoState.result.reading = alt.reading;
+      photoState.result.confidence = alt.confidence;
+      photoState.result.alternatives[index] = previous;
+      const meter = getMeter(state, photoState.meterId);
+      if (meter) renderPhotoResult(photoState.result, meter);
+    }
+    return;
+  }
+  const button = event.target.closest('[data-photo-action]');
+  if (!button) return;
+  const action = button.dataset.photoAction;
+  if (action === 'apply') {
+    const meter = getMeter(state, photoState.meterId);
+    const reading = photoState.result?.reading;
+    if (meter && reading) {
+      const digits = formatReading(meter, reading);
+      closePhotoModal();
+      updateMeterDraft(meter.id, digits);
+      showToast(`Показание применено: ${digits}`);
+    }
+  } else if (action === 'manual') {
+    const meterId = photoState.meterId;
+    closePhotoModal();
+    const card = meterCard(meterId);
+    const input = card?.querySelector('[data-role="input"]');
+    if (!input) return;
+    if (input.dataset.picker === 'water') input.click();
+    else input.focus();
+  } else if (action === 'stop') {
+    const meter = getMeter(state, photoState.meterId);
+    const sorted = sortedPhotoVotes(photoState);
+    if (meter && sorted.length) {
+      finishPhotoScan(photoState, meter, sorted, photoState.framesWithText, { manualStop: true });
+    } else {
+      showPhotoScannerError(photoState, 'Пока не удалось прочитать цифры — наведите ровнее или введите вручную.', true);
+    }
+  } else if (action === 'continue' || action === 'retry') {
+    const meter = getMeter(state, photoState.meterId);
+    if (meter) startPhotoScanner(meter);
+  }
 }
 
 function historyValuesText(submission) {
@@ -2003,9 +2444,21 @@ function bindEvents() {
   });
 
   el.reviewContent.addEventListener('click', handleReviewClick);
+  el.photoContent.addEventListener('click', handlePhotoModalClick);
+  el.photoVideo.addEventListener('loadedmetadata', fitCameraStage);
+  window.addEventListener('resize', () => {
+    if (!el.photoModal.hidden) fitCameraStage();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden || !photoState) return;
+    if (photoState.status === 'starting' || photoState.status === 'scanning') {
+      showPhotoScannerError(photoState, 'Камера остановлена. Нажмите «Попробовать снова».', true);
+    }
+  });
 
   document.querySelectorAll('[data-close]').forEach((node) => {
     node.addEventListener('click', () => {
+      if (node.dataset.close === 'photo') closePhotoModal();
       if (node.dataset.close === 'water-picker') closeWaterPicker();
       if (node.dataset.close === 'review') closeReview();
     });
@@ -2013,7 +2466,9 @@ function bindEvents() {
 
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
-    if (!el.waterPickerModal.hidden) {
+    if (!el.photoModal.hidden) {
+      closePhotoModal();
+    } else if (!el.waterPickerModal.hidden) {
       closeWaterPicker();
     } else if (!el.reviewModal.hidden) {
       closeReview();
