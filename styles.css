@@ -576,6 +576,19 @@ h1 {
   pointer-events: auto;
 }
 
+.app-version {
+  max-width: 428px;
+  margin: 5px auto 0;
+  color: rgba(143, 164, 196, 0.55);
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
 .bottom-bar {
   max-width: 428px;
   margin: 0 auto 8px;

@@ -58,7 +58,7 @@ const ICONS = {
   boltCard: `<svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><defs><linearGradient id="boltCardStroke" x1="12" y1="4" x2="37" y2="44" gradientUnits="userSpaceOnUse"><stop stop-color="#fde047"/><stop offset="0.55" stop-color="#fbbf24"/><stop offset="1" stop-color="#fb923c"/></linearGradient></defs><path d="M27 3 10 27h11l-2 18 19-25H27V3Z" fill="rgba(251,191,36,.10)" stroke="url(#boltCardStroke)" stroke-width="3" stroke-linejoin="round"/></svg>`,
 };
 
-const BUILD = '1.0.0+2026-12-22.11';
+const BUILD = '1.0.0+2026-12-22.12';
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const DEMO_KEY = 'counter.demo.state.v1';
 const STATE_KEY = DEMO ? DEMO_KEY : STORAGE_KEY;
@@ -137,6 +137,7 @@ function cacheElements() {
   el.settingsView = document.getElementById('settingsView');
   el.settingsBar = document.getElementById('settingsBar');
   el.tabBar = document.getElementById('tabBar');
+  el.appVersion = document.getElementById('appVersion');
   el.monthTitle = document.getElementById('monthTitle');
   el.prevMonthBtn = document.getElementById('prevMonthBtn');
   el.nextMonthBtn = document.getElementById('nextMonthBtn');
@@ -2525,6 +2526,7 @@ function registerServiceWorker() {
 function init() {
   window.__COUNTER_BUILD = BUILD;
   cacheElements();
+  if (el.appVersion) el.appVersion.textContent = `v${BUILD}`;
   viewMonthDate = currentMonthStart();
   if (DEMO) el.demoBanner.hidden = false;
   prefillDrafts();
