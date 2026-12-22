@@ -24,7 +24,7 @@ import {
   lookupMeasureForm,
   submitAndVerify,
   verifyReadings,
-  PE_FORM_URL,
+  peFormUrl,
 } from './lib/permenergosbyt.js';
 import {
   buildWaterEmail,
@@ -58,7 +58,7 @@ const ICONS = {
   boltCard: `<svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><defs><linearGradient id="boltCardStroke" x1="12" y1="4" x2="37" y2="44" gradientUnits="userSpaceOnUse"><stop stop-color="#fde047"/><stop offset="0.55" stop-color="#fbbf24"/><stop offset="1" stop-color="#fb923c"/></linearGradient></defs><path d="M27 3 10 27h11l-2 18 19-25H27V3Z" fill="rgba(251,191,36,.10)" stroke="url(#boltCardStroke)" stroke-width="3" stroke-linejoin="round"/></svg>`,
 };
 
-const BUILD = '1.0.0+2026-12-22.13';
+const BUILD = '1.0.0+2026-12-22.15';
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const DEMO_KEY = 'counter.demo.state.v1';
 const STATE_KEY = DEMO ? DEMO_KEY : STORAGE_KEY;
@@ -1479,6 +1479,7 @@ function openReview(target = 'all') {
     peAccount: String(state.settings.peAccount || '').trim(),
     peForm: null,
     peError: '',
+    peErrorCode: '',
     peLoading: false,
     peResult: null,
     waterEmailOpened: false,
@@ -1610,6 +1611,9 @@ function peSectionHtml(derived) {
     if (reviewState.peResult.status === 'unverified') {
       html += '<div class="notice warning">Сайт ответил, но подтвердить принятие не удалось. Не отправляйте повторно, пока не проверите личный кабинет.</div>';
       html += `<div class="review-actions"><button class="secondary-button" type="button" data-action="verify-pe">Проверить ещё раз</button><button class="secondary-button" type="button" data-action="manual-pe">Я проверил в ЛК — принято</button>${DEMO ? '' : '<button class="secondary-button" type="button" data-action="open-pe">Открыть форму на сайте</button>'}</div>`;
+    } else if (reviewState.peResult.code === 'HTTP_403') {
+      html += `<div class="notice error">${escapeHtml(reviewState.peResult.message)}</div>`;
+      html += `<div class="review-actions">${DEMO ? '' : '<button class="primary-button" type="button" data-action="open-pe">Открыть форму на сайте</button>'}<button class="secondary-button" type="button" data-action="copy-pe">Скопировать значения</button></div>`;
     } else {
       html += `<div class="notice error">${escapeHtml(reviewState.peResult.message)}</div>`;
       html += `<div class="review-actions"><button class="secondary-button" type="button" data-action="verify-pe">Проверить принятие</button>${DEMO ? '' : '<button class="secondary-button" type="button" data-action="open-pe">Открыть форму на сайте</button>'}<button class="secondary-button" type="button" data-action="copy-pe">Скопировать значения</button></div>`;
@@ -1640,7 +1644,11 @@ function peSectionHtml(derived) {
 
   if (reviewState.peError) {
     html += `<div class="notice error">${escapeHtml(reviewState.peError)}</div>`;
-    html += `<div class="review-actions"><button class="secondary-button" type="button" data-action="reload-pe">Повторить проверку</button>${DEMO ? '' : '<button class="secondary-button" type="button" data-action="open-pe">Открыть форму на сайте</button>'}</div>`;
+    if (reviewState.peErrorCode === 'HTTP_403') {
+      html += `<div class="review-actions">${DEMO ? '' : '<button class="primary-button" type="button" data-action="open-pe">Открыть форму на сайте</button>'}<button class="secondary-button" type="button" data-action="copy-pe">Скопировать значения</button></div>`;
+    } else {
+      html += `<div class="review-actions"><button class="secondary-button" type="button" data-action="reload-pe">Повторить проверку</button>${DEMO ? '' : '<button class="secondary-button" type="button" data-action="open-pe">Открыть форму на сайте</button>'}</div>`;
+    }
     return `${html}</section>`;
   }
 
@@ -1837,6 +1845,7 @@ async function loadPeForm() {
   rs.peLoading = true;
   rs.peLoadingLabel = 'Проверяю счёт…';
   rs.peError = '';
+  rs.peErrorCode = '';
   rs.peResult = null;
   renderReview();
   try {
@@ -1865,6 +1874,7 @@ async function loadPeForm() {
     if (reviewState !== rs) return;
     rs.peLoading = false;
     rs.peError = error.message || 'Не удалось получить форму';
+    rs.peErrorCode = error.code || '';
     renderReview();
   }
 }
@@ -1944,7 +1954,10 @@ async function sendPe() {
       rs.peResult = { status: 'error', readings, message: error.message || 'Ошибка отправки', code: error.code };
       renderReview();
     }
-    showToast(error.message || 'Ошибка отправки в Пермэнергосбыт', 'error', 6000);
+    const toastMessage = error.code === 'HTTP_403'
+      ? 'Сайт заблокировал автоотправку (403) — используйте форму на сайте'
+      : (error.message || 'Ошибка отправки в Пермэнергосбыт');
+    showToast(toastMessage, 'error', 6000);
   }
 }
 
@@ -2002,7 +2015,8 @@ function openPeForm() {
     copyText(peClipboardText(readings)).catch(() => {});
     showToast('Значения скопированы. Вставьте их в форму на сайте.');
   }
-  window.open(PE_FORM_URL, '_blank', 'noopener');
+  const account = reviewState?.peAccount || state.settings.peAccount || '';
+  window.open(peFormUrl(account), '_blank', 'noopener');
 }
 
 async function copyPeValues() {
@@ -2227,7 +2241,10 @@ async function peLookup() {
     el.peLookupResult.hidden = false;
     el.peLookupResult.className = 'lookup-result is-error';
     el.peLookupResult.textContent = error.message || 'Не удалось проверить счёт';
-    showToast(error.message || 'Не удалось проверить счёт', 'error', 6000);
+    const toastMessage = error.code === 'HTTP_403'
+      ? 'Сайт блокирует автопроверку (403) — откройте форму вручную'
+      : (error.message || 'Не удалось проверить счёт');
+    showToast(toastMessage, 'error', 6000);
   } finally {
     el.peLookupBtn.disabled = false;
     el.peLookupBtn.textContent = 'Проверить счёт';
