@@ -3,7 +3,7 @@
  * Ассеты локального OCR с CDN кэшируем надолго в отдельном кэше.
  */
 
-const VERSION = 'counter-v41';
+const VERSION = 'counter-v42';
 const APP_CACHE = `${VERSION}-app`;
 const OCR_CACHE = 'counter-ocr-v1';
 const OCR_CDN_HOSTS = new Set(['cdn.jsdelivr.net', 'tessdata.projectnaptha.com']);
