@@ -3,7 +3,7 @@
  * Ассеты локального OCR из ./ocr/ кэшируем надолго в отдельном кэше.
  */
 
-const VERSION = 'counter-v48';
+const VERSION = 'counter-v49';
 const APP_CACHE = `${VERSION}-app`;
 const OCR_CACHE = 'counter-ocr-v2';
 const OCR_PATH_PREFIX = new URL('./ocr/', self.location.href).pathname;

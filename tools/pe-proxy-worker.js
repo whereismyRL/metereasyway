@@ -20,8 +20,9 @@ const MAX_BODY_BYTES = 20000;
 
 function isAllowedOrigin(origin) {
   if (!origin) return true;
-  if (origin === 'https://whereismyRL.github.io') return true;
-  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  const normalized = origin.trim().toLowerCase();
+  if (normalized === 'https://whereismyrl.github.io') return true;
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalized);
 }
 
 function corsHeaders(origin) {
